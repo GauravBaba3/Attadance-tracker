@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if page_title %}{{ page_title }} - {% endif %}Office Hours Tracker</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <header class="navbar">
+        <div class="nav-container">
+            <a href="{% url 'entry' %}" class="nav-brand" title="Office Hours Tracker">
+                <span class="brand-icon">⏱️</span>
+                <span class="brand-title">
+                    <span class="brand-title-full">Office Hours Tracker</span>
+                    <span class="brand-title-short">Tracker</span>
+                </span>
+            </a>
+            <nav class="nav-links" aria-label="Main Navigation">
+                <a href="{% url 'entry' %}" class="nav-link {% if request.resolver_match.url_name == 'entry' or request.resolver_match.url_name == 'entry_root' or request.resolver_match.url_name == 'entry_date' %}active{% endif %}">
+                    Daily Entry
+                </a>
+                <a href="{% url 'analytics' %}" class="nav-link {% if request.resolver_match.url_name == 'analytics' %}active{% endif %}">
+                    Analytics
+                </a>
+                <a href="{% url 'settings' %}" class="nav-link {% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
+                    Settings
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="main-content">
+        <div class="container">
+            {% if messages %}
+                <div class="messages-container">
+                    {% for message in messages %}
+                        <div class="alert alert-{{ message.tags|default:'info' }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <footer class="footer">
+        <div class="container footer-content">
+            <p>Personal Office Hours & Attendance Tracker.</p>
+        </div>
+    </footer>
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

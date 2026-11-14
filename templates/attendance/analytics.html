@@ -1,0 +1,697 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-analytics">
+    <!-- Month and Year Selection Header -->
+    <div class="card selector-card">
+        <form method="get" action="{% url 'analytics' %}" class="month-selector-form" id="analyticsFilterForm">
+            <div class="selector-container">
+                <div class="selector-title">
+                    <h2>Monthly Analytics</h2>
+                    <!-- <span class="selector-subtitle">Overview of hours worked, weekly averages, and monthly target completion</span> -->
+                </div>
+
+                <div class="selector-controls">
+                    <div class="selector-group">
+                        <label for="monthSelect" class="selector-label">Month</label>
+                        <select name="month" id="monthSelect" class="form-select selector-input" onchange="document.getElementById('analyticsFilterForm').submit()">
+                            {% for m in months_list %}
+                                <option value="{{ m.number }}" {% if m.number == selected_month %}selected{% endif %}>
+                                    {{ m.name }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="selector-group">
+                        <label for="yearSelect" class="selector-label">Year</label>
+                        <select name="year" id="yearSelect" class="form-select selector-input" onchange="document.getElementById('analyticsFilterForm').submit()">
+                            {% for y in years_list %}
+                                <option value="{{ y }}" {% if y == selected_year %}selected{% endif %}>
+                                    {{ y }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Monthly Overview 6 Cards -->
+    <div class="grid grid-6col cards-grid">
+        <!-- Card 1: Total Hours Worked -->
+        <div class="metric-card">
+            <div class="metric-card-header">
+                <span class="card-icon">⏱️</span>
+                <span class="card-title">Total Hours Worked</span>
+            </div>
+            <div class="card-main-val">{{ monthly.total_actual_worked_formatted }}</div>
+            <div class="card-sub-info">
+                {{ monthly.elapsed_eligible_days }} of {{ monthly.total_eligible_days }} eligible workdays elapsed
+            </div>
+        </div>
+
+        <!-- Card 2: Required Monthly Hours -->
+        <div class="metric-card">
+            <div class="metric-card-header">
+                <span class="card-icon">🎯</span>
+                <span class="card-title">Required Monthly Target</span>
+            </div>
+            <div class="card-main-val">{{ monthly.total_monthly_target_formatted }}</div>
+            <div class="card-sub-info">
+                {{ monthly.total_eligible_days }} working days &times; 09h 15m
+                {% if monthly.is_provisional %}
+                    <span class="badge-mini badge-not_set" title="Saturday classification pending">Provisional</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Card 3: Monthly Average -->
+        <div class="metric-card">
+            <div class="metric-card-header">
+                <span class="card-icon">📊</span>
+                <span class="card-title">Monthly Average</span>
+            </div>
+            <div class="card-main-val {% if monthly.is_monthly_target_achieved %}text-green{% else %}text-red{% endif %}">
+                {{ monthly.monthly_avg_formatted }}
+            </div>
+            <div class="card-sub-info">
+                Target: {{ monthly.monthly_avg_target_formatted }} / day
+                {% if monthly.is_provisional %}
+                    <span class="badge-mini badge-not_set">Provisional</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Card 4: Monthly Balance -->
+        <div class="metric-card">
+            <div class="metric-card-header">
+                <span class="card-icon">⚖️</span>
+                <span class="card-title">Monthly Balance</span>
+            </div>
+            <div class="card-main-val {% if monthly.is_balance_positive %}text-green{% else %}text-red{% endif %}">
+                {{ monthly.monthly_balance_formatted }}
+            </div>
+            <div class="card-sub-info">
+                {% if monthly.monthly_balance_minutes > 0 %}
+                    Extra hours available as credit
+                {% elif monthly.monthly_balance_minutes < 0 %}
+                    Accumulated deficit pending
+                {% else %}
+                    Target completed (on target)
+                {% endif %}
+                {% if monthly.is_provisional %}
+                    <span class="badge-mini badge-not_set">Provisional</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Card 5: Remaining Required Hours -->
+        <div class="metric-card">
+            <div class="metric-card-header">
+                <span class="card-icon">⏳</span>
+                <span class="card-title">Remaining Required Hours</span>
+            </div>
+            <div class="card-main-val">{{ monthly.remaining_required_formatted }}</div>
+            <div class="card-sub-info">
+                {{ monthly.remaining_eligible_days }} remaining eligible days
+            </div>
+        </div>
+
+        <!-- Card 6: Required Average For Remaining Days -->
+        <div class="metric-card {% if monthly.exceeds_max_window or monthly.target_not_achievable %}card-warning{% endif %}">
+            <div class="metric-card-header">
+                <span class="card-icon">📈</span>
+                <span class="card-title">Required Daily Average</span>
+            </div>
+            <div class="card-main-val {% if monthly.exceeds_max_window or monthly.target_not_achievable %}text-red{% endif %}">
+                {{ monthly.remaining_daily_avg_formatted }}
+            </div>
+            <div class="card-sub-info">
+                {% if monthly.target_not_achievable %}
+                    <span class="badge-mini badge-below">Target Incomplete!</span>
+                {% elif monthly.exceeds_max_window %}
+                    <span class="badge-mini badge-below">Exceeds 11h window!</span>
+                {% elif monthly.remaining_eligible_days == 0 %}
+                    No remaining workdays
+                {% else %}
+                    Needed per remaining workday
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% if monthly.is_provisional %}
+        <div class="alert alert-warning provisional-warning">
+            ⚠️ <strong>Provisional Calculation:</strong> {{ monthly.saturday_summary.pending }} Saturday{{ monthly.saturday_summary.pending|pluralize }} in {{ monthly.month_name }} {{ monthly.year }} {{ monthly.saturday_summary.pending|pluralize:"is,are" }} not yet classified. Monthly targets, averages, and balances are provisional until all Saturdays are scheduled below.
+        </div>
+    {% endif %}
+
+    {% if monthly.target_not_achievable %}
+        <div class="alert alert-error">
+            ⚠️ <strong>Target Incomplete:</strong> No remaining working days left in this month to complete the remaining requirement of {{ monthly.remaining_required_formatted }}.
+        </div>
+    {% elif monthly.exceeds_max_window %}
+        <div class="alert alert-error max-window-warning">
+            ⚠️ <strong>Warning:</strong> The required average of {{ monthly.remaining_daily_avg_formatted }} per day exceeds the maximum possible 11-hour working window (08:30 AM &ndash; 07:30 PM). The full monthly target cannot be achieved within remaining days under standard attendance rules.
+        </div>
+    {% endif %}
+
+    <!-- Monthly Calendar & Saturday Schedule Section -->
+    <div class="card calendar-card" id="monthlyCalendarSection">
+        <div class="card-header calendar-header-top">
+            <div>
+                <h2>Monthly Calendar</h2>
+                <!-- <span class="header-sub">Click any Saturday to directly classify as Working or Off</span> -->
+            </div>
+            <div class="saturday-summary-badges">
+                <span class="sat-badge-pill" title="Total Saturdays">
+                    Total Saturdays: <strong>{{ monthly.saturday_summary.total }}</strong>
+                </span>
+                <span class="sat-badge-pill sat-pill-working" title="Working Saturdays">
+                    Working: <strong>{{ monthly.saturday_summary.working }}</strong>
+                </span>
+                <span class="sat-badge-pill sat-pill-off" title="Off Saturdays">
+                    Off: <strong>{{ monthly.saturday_summary.off }}</strong>
+                </span>
+                {% if monthly.saturday_summary.pending > 0 %}
+                    <span class="sat-badge-pill sat-pill-pending" title="Pending Classification">
+                        Pending: <strong>{{ monthly.saturday_summary.pending }}</strong>
+                    </span>
+                {% else %}
+                    <span class="sat-badge-pill sat-pill-done" title="All Saturdays Classified">
+                        ✓ All Classified
+                    </span>
+                {% endif %}
+                {% if monthly.saturday_summary.total == 4 and monthly.saturday_summary.working == 2 and monthly.saturday_summary.off == 2 %}
+                    <span class="badge badge-achieved">2-Working / 2-Off Standard</span>
+                {% elif monthly.saturday_summary.total == 5 %}
+                    <span class="badge badge-info">5-Saturday Month</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 7-Column Monthly Calendar Grid -->
+        <div class="calendar-table-wrapper">
+            <div class="cal-grid-header">
+                <div>Mon</div>
+                <div>Tue</div>
+                <div>Wed</div>
+                <div>Thu</div>
+                <div>Fri</div>
+                <div class="cal-header-sat">Sat</div>
+                <div>Sun</div>
+            </div>
+
+            <div class="cal-grid-body">
+                {% for week in calendar_grid %}
+                    <div class="cal-grid-row">
+                        {% for day in week %}
+                            {% if day %}
+                                <div class="cal-cell {% if day.is_saturday %}cal-cell-saturday{% endif %} {% if day.is_today %}cal-cell-today{% endif %}">
+                                    <div class="cal-cell-header">
+                                        <span class="cal-day-num">{{ day.date.day }}</span>
+                                        {% if day.is_today %}
+                                            <span class="badge-mini badge-today">Today</span>
+                                        {% endif %}
+                                    </div>
+
+                                    <div class="cal-cell-content">
+                                        {% if day.is_saturday %}
+                                            <!-- Interactive Saturday Classification Action -->
+                                            <button type="button"
+                                                    class="sat-schedule-btn sat-btn-{{ day.saturday_type }}"
+                                                    data-date="{{ day.date|date:'Y-m-d' }}"
+                                                    data-date-display="{{ day.date|date:'l, d F Y' }}"
+                                                    data-current-type="{{ day.saturday_type }}"
+                                                    onclick="openSaturdayModal('{{ day.date|date:'Y-m-d' }}', '{{ day.date|date:'l, d F Y' }}', '{{ day.saturday_type }}')"
+                                                    title="Click to change Saturday schedule">
+                                                <span class="sat-text-desktop">
+                                                    {% if day.saturday_type == 'working' %}
+                                                        👔 Working Sat
+                                                    {% elif day.saturday_type == 'off' %}
+                                                        ☕ Off Sat
+                                                    {% else %}
+                                                        ⚠️ Not Set
+                                                    {% endif %}
+                                                </span>
+                                                <span class="sat-text-mobile" aria-hidden="true">
+                                                    {% if day.saturday_type == 'working' %}
+                                                        👔 Work
+                                                    {% elif day.saturday_type == 'off' %}
+                                                        ☕ Off
+                                                    {% else %}
+                                                        ⚠️ Set
+                                                    {% endif %}
+                                                </span>
+                                            </button>
+
+                                            <!-- Attendance hours if recorded -->
+                                            {% if day.record or day.worked_minutes > 0 %}
+                                                <div class="cal-day-worked">
+                                                    <a href="{% url 'entry_date' day.date|date:'Y-m-d' %}" class="cal-hours-link">
+                                                        {{ day.worked_formatted }}
+                                                        <span class="status-indicator dot-{{ day.badge_type }}"></span>
+                                                    </a>
+                                                </div>
+                                            {% endif %}
+                                        {% else %}
+                                            <!-- Standard Date Cell -->
+                                            <a href="{% url 'entry_date' day.date|date:'Y-m-d' %}" class="cal-day-link" title="View or edit attendance">
+                                                <span class="badge badge-{{ day.badge_type }} cal-status-badge">
+                                                    <span class="badge-text-desktop">{{ day.status_label }}</span>
+                                                    <span class="badge-dot-mobile dot-{{ day.badge_type }}" aria-hidden="true"></span>
+                                                </span>
+                                                {% if day.worked_minutes > 0 %}
+                                                    <div class="cal-hours-text">
+                                                        {{ day.worked_formatted }}
+                                                    </div>
+                                                {% endif %}
+                                            </a>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            {% else %}
+                                <div class="cal-cell cal-cell-empty"></div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Mobile Calendar Legend -->
+        <div class="calendar-mobile-legend">
+            <span class="legend-item"><span class="legend-dot dot-green"></span> Working Sat</span>
+            <span class="legend-item"><span class="legend-dot dot-grey"></span> Off Sat</span>
+            <span class="legend-item"><span class="legend-dot dot-amber"></span> Not Set</span>
+        </div>
+    </div>
+
+    <!-- Monthly Working-Hour Progress Section -->
+    <div class="card progress-card">
+        <div class="card-header">
+            <h2>Monthly Target Progress</h2>
+            <span class="progress-meta">{{ monthly.total_actual_worked_formatted }} of {{ monthly.total_monthly_target_formatted }} completed ({{ monthly.monthly_progress_pct }}%)</span>
+        </div>
+        <div class="progress-bar-container large-bar">
+            <div class="progress-bar-fill progress-fill-achieved" style="width: {{ monthly.monthly_progress_pct }}%;"></div>
+        </div>
+        <div class="progress-legend">
+            <span><span class="legend-dot dot-green"></span> Completed: {{ monthly.total_actual_worked_formatted }}</span>
+            <span><span class="legend-dot dot-grey"></span> Remaining Target: {{ monthly.remaining_required_formatted }}</span>
+        </div>
+    </div>
+
+    <!-- Charts Grid: Daily Chart and Weekly Chart -->
+    <div class="grid grid-2col charts-grid">
+        <!-- Daily Working-Hour Chart -->
+        <div class="card chart-card">
+            <div class="card-header">
+                <h2>Daily Working Hours</h2>
+                <span class="chart-tag">Target: 09h 15m</span>
+            </div>
+            <div class="chart-container">
+                <canvas id="dailyHoursChart"></canvas>
+            </div>
+            <div class="chart-legend">
+                <span class="legend-item"><span class="legend-box box-green"></span> Target Achieved (&ge; 9h 15m)</span>
+                <span class="legend-item"><span class="legend-box box-red"></span> Below Target</span>
+                <span class="legend-item"><span class="legend-box box-amber"></span> In Progress</span>
+                <span class="legend-item"><span class="legend-box box-blue"></span> Leave</span>
+                <span class="legend-item"><span class="legend-box box-grey"></span> Weekly Off</span>
+            </div>
+        </div>
+
+        <!-- Weekly Average Chart -->
+        <div class="card chart-card">
+            <div class="card-header">
+                <h2>Weekly Average Hours</h2>
+                <span class="chart-tag">Target: 09h 15m / day</span>
+            </div>
+            <div class="chart-container">
+                <canvas id="weeklyAverageChart"></canvas>
+            </div>
+            <div class="chart-legend">
+                <span class="legend-item"><span class="legend-box box-green"></span> Weekly Average Achieved</span>
+                <span class="legend-item"><span class="legend-box box-red"></span> Weekly Average Below</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Weekly Breakdown Table -->
+    <div class="card table-card">
+        <div class="card-header">
+            <h2>Weekly Summary Breakdown</h2>
+            <span class="header-sub">Monday &ndash; Sunday periods</span>
+        </div>
+        <div class="table-responsive desktop-only-table">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Week</th>
+                        <th>Date Range</th>
+                        <th>Workdays Counted</th>
+                        <th>Actual Hours</th>
+                        <th>Required Hours</th>
+                        <th>Daily Average</th>
+                        <th>Weekly Balance</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for w in monthly.weekly_summaries %}
+                        <tr>
+                            <td class="font-bold">
+                                {{ w.week_title }}
+                                {% if w.is_provisional %}
+                                    <span class="badge-mini badge-not_set" title="Contains unclassified Saturday">Provisional</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ w.label }}</td>
+                            <td>{{ w.eligible_days }} day{{ w.eligible_days|pluralize }}</td>
+                            <td class="font-bold">{{ w.total_worked_formatted }}</td>
+                            <td>{{ w.required_formatted }}</td>
+                            <td class="font-bold {% if w.is_achieved %}text-green{% elif w.eligible_days > 0 %}text-red{% endif %}">
+                                {{ w.average_formatted }}
+                            </td>
+                            <td class="font-bold {% if w.balance_minutes >= 0 %}text-green{% else %}text-red{% endif %}">
+                                {{ w.balance_formatted }}
+                            </td>
+                            <td>
+                                {% if w.eligible_days == 0 %}
+                                    <span class="badge badge-weekly_off">No Workdays</span>
+                                {% elif w.is_achieved %}
+                                    <span class="badge badge-achieved">Achieved</span>
+                                {% else %}
+                                    <span class="badge badge-below">Below Target</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="8" class="text-center text-muted">No weekly data available.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Mobile Stacked Weekly Cards -->
+        <div class="mobile-card-list mobile-weekly-list">
+            {% for w in monthly.weekly_summaries %}
+                <div class="mobile-record-card {% if w.is_achieved %}card-achieved{% elif w.eligible_days > 0 %}card-below{% endif %}">
+                    <div class="mobile-card-header">
+                        <div class="mobile-card-title-group">
+                            <span class="mobile-card-title">{{ w.week_title }}</span>
+                            <span class="mobile-card-subtitle">{{ w.label }}</span>
+                        </div>
+                        <div class="mobile-card-badges">
+                            {% if w.eligible_days == 0 %}
+                                <span class="badge badge-weekly_off">No Workdays</span>
+                            {% elif w.is_achieved %}
+                                <span class="badge badge-achieved">Achieved</span>
+                            {% else %}
+                                <span class="badge badge-below">Below Target</span>
+                            {% endif %}
+                            {% if w.is_provisional %}
+                                <span class="badge-mini badge-not_set">Provisional</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="mobile-card-grid">
+                        <div class="mobile-stat">
+                            <span class="stat-label">Actual Hours</span>
+                            <span class="stat-val font-bold">{{ w.total_worked_formatted }}</span>
+                        </div>
+                        <div class="mobile-stat">
+                            <span class="stat-label">Required Hours</span>
+                            <span class="stat-val">{{ w.required_formatted }}</span>
+                        </div>
+                        <div class="mobile-stat">
+                            <span class="stat-label">Daily Average</span>
+                            <span class="stat-val font-bold {% if w.is_achieved %}text-green{% elif w.eligible_days > 0 %}text-red{% endif %}">
+                                {{ w.average_formatted }}
+                            </span>
+                        </div>
+                        <div class="mobile-stat">
+                            <span class="stat-label">Weekly Balance</span>
+                            <span class="stat-val font-bold {% if w.balance_minutes >= 0 %}text-green{% else %}text-red{% endif %}">
+                                {{ w.balance_formatted }}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="mobile-card-footer">
+                        <span class="footer-meta">{{ w.eligible_days }} workday{{ w.eligible_days|pluralize }} counted</span>
+                    </div>
+                </div>
+            {% empty %}
+                <div class="empty-state-card text-muted text-center">No weekly data available.</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Monthly Calendar / Attendance History Table -->
+    <div class="card table-card">
+        <div class="card-header">
+            <h2>Daily Attendance History ({{ monthly.month_name }} {{ monthly.year }})</h2>
+            <span class="header-sub">Click any date to view or edit attendance</span>
+        </div>
+        <div class="table-responsive desktop-only-table">
+            <table class="data-table table-hover">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Day</th>
+                        <th>Status</th>
+                        <th>Check-in</th>
+                        <th>Check-out</th>
+                        <th>Hours Worked</th>
+                        <th>Daily Target Status</th>
+                        <th>Deficit / Extra</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in monthly.daily_summaries %}
+                        <tr class="row-{{ d.badge_type }}">
+                            <td class="font-bold">
+                                <a href="{% url 'entry_date' d.date|date:'Y-m-d' %}" class="table-date-link">
+                                    {{ d.date|date:"d M Y" }}
+                                    {% if d.is_today %}
+                                        <span class="badge-mini badge-today">Today</span>
+                                    {% endif %}
+                                </a>
+                                {% if d.is_saturday %}
+                                    <button type="button" class="badge-mini badge-sat-table sat-badge-{{ d.saturday_type }}" onclick="openSaturdayModal('{{ d.date|date:'Y-m-d' }}', '{{ d.date|date:'l, d F Y' }}', '{{ d.saturday_type }}')" title="Change Saturday schedule">
+                                        {{ d.saturday_label }}
+                                    </button>
+                                {% endif %}
+                            </td>
+                            <td>{{ d.weekday_name }}</td>
+                            <td>
+                                <span class="badge badge-{{ d.badge_type }}">
+                                    {{ d.status_label }}
+                                </span>
+                            </td>
+                            <td>{{ d.check_in|time:"h:i A"|default:"&mdash;" }}</td>
+                            <td>{{ d.check_out|time:"h:i A"|default:"&mdash;" }}</td>
+                            <td class="font-bold">
+                                {{ d.worked_formatted }}
+                                {% if d.is_in_progress %}
+                                    <span class="badge-mini badge-progress">Live</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="status-text-{{ d.badge_type }}">
+                                    {{ d.status_label }}
+                                </span>
+                            </td>
+                            <td>
+                                {% if d.badge_type in 'leave,weekly_off' %}
+                                    <span class="text-muted">&mdash;</span>
+                                {% elif d.extra_minutes > 0 %}
+                                    <span class="text-green font-bold">+{{ d.extra_formatted }}</span>
+                                {% elif d.remaining_minutes > 0 and d.badge_type == 'below' %}
+                                    <span class="text-red font-bold">-{{ d.remaining_formatted }}</span>
+                                {% elif d.badge_type == 'achieved' %}
+                                    <span class="text-green font-bold">00h 00m</span>
+                                {% else %}
+                                    <span class="text-muted">&mdash;</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <a href="{% url 'entry_date' d.date|date:'Y-m-d' %}" class="btn btn-sm btn-outline">
+                                    {% if d.record %}Edit{% else %}Enter{% endif %}
+                                </a>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="9" class="text-center text-muted">No attendance days in this month.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Mobile Stacked Daily Attendance Cards -->
+        <div class="mobile-card-list mobile-daily-list">
+            {% for d in monthly.daily_summaries %}
+                <div class="mobile-record-card daily-card-{{ d.badge_type }}">
+                    <div class="mobile-card-header">
+                        <div class="mobile-card-title-group">
+                            <a href="{% url 'entry_date' d.date|date:'Y-m-d' %}" class="mobile-date-link">
+                                <span class="mobile-card-title">{{ d.date|date:"d M Y" }}</span>
+                                <span class="mobile-card-subtitle">{{ d.weekday_name }}</span>
+                            </a>
+                            {% if d.is_today %}
+                                <span class="badge-mini badge-today">Today</span>
+                            {% endif %}
+                        </div>
+                        <div class="mobile-card-badges">
+                            <span class="badge badge-{{ d.badge_type }}">{{ d.status_label }}</span>
+                            {% if d.is_saturday %}
+                                <button type="button" class="badge-mini badge-sat-table sat-badge-{{ d.saturday_type }}" onclick="openSaturdayModal('{{ d.date|date:'Y-m-d' }}', '{{ d.date|date:'l, d F Y' }}', '{{ d.saturday_type }}')" title="Change Saturday schedule">
+                                    {{ d.saturday_label }}
+                                </button>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="mobile-card-grid">
+                        <div class="mobile-stat">
+                            <span class="stat-label">Hours Worked</span>
+                            <span class="stat-val font-bold">
+                                {{ d.worked_formatted }}
+                                {% if d.is_in_progress %}
+                                    <span class="badge-mini badge-progress">Live</span>
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="mobile-stat">
+                            <span class="stat-label">Deficit / Extra</span>
+                            <span class="stat-val font-bold">
+                                {% if d.badge_type in 'leave,weekly_off' %}
+                                    <span class="text-muted">&mdash;</span>
+                                {% elif d.extra_minutes > 0 %}
+                                    <span class="text-green">+{{ d.extra_formatted }}</span>
+                                {% elif d.remaining_minutes > 0 and d.badge_type == 'below' %}
+                                    <span class="text-red">-{{ d.remaining_formatted }}</span>
+                                {% elif d.badge_type == 'achieved' %}
+                                    <span class="text-green">00h 00m</span>
+                                {% else %}
+                                    <span class="text-muted">&mdash;</span>
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="mobile-stat">
+                            <span class="stat-label">Check-in</span>
+                            <span class="stat-val">{{ d.check_in|time:"h:i A"|default:"&mdash;" }}</span>
+                        </div>
+                        <div class="mobile-stat">
+                            <span class="stat-label">Check-out</span>
+                            <span class="stat-val">{{ d.check_out|time:"h:i A"|default:"&mdash;" }}</span>
+                        </div>
+                    </div>
+
+                    <div class="mobile-card-footer">
+                        <span class="footer-meta">
+                            Target: {% if d.required_minutes > 0 %}09h 15m{% else %}00h 00m{% endif %} &bull; {{ d.status_label }}
+                        </span>
+                        <a href="{% url 'entry_date' d.date|date:'Y-m-d' %}" class="btn btn-sm btn-outline mobile-edit-btn">
+                            {% if d.record %}Edit{% else %}Enter{% endif %} &rarr;
+                        </a>
+                    </div>
+                </div>
+            {% empty %}
+                <div class="empty-state-card text-muted text-center">No attendance days in this month.</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Leave Summary Section -->
+    <div class="card leave-summary-card">
+        <div class="card-header">
+            <h2>Leave & Holiday Summary</h2>
+            <span class="header-sub">Recorded for {{ monthly.month_name }} {{ monthly.year }}</span>
+        </div>
+        <div class="grid grid-2col leave-grid">
+            <div class="leave-stats-box">
+                <div class="leave-metric">
+                    <span class="leave-count text-blue">{{ monthly.total_leave_days }}</span>
+                    <span class="leave-desc">Total Leave Days Taken</span>
+                </div>
+                <div class="leave-metric">
+                    <span class="leave-count text-grey">{{ monthly.total_weekly_off_days }}</span>
+                    <span class="leave-desc">Total Weekly Off / Non-working Days</span>
+                </div>
+            </div>
+
+            <div class="leave-list-box">
+                <h3>Leave Records & Reasons</h3>
+                {% if monthly.leave_records %}
+                    <ul class="leave-items-list">
+                        {% for lv in monthly.leave_records %}
+                            <li class="leave-item">
+                                <span class="leave-date">{{ lv.date|date:"D, d M Y" }}:</span>
+                                <span class="leave-reason">{{ lv.reason }}</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted">No leave days recorded for this month.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Saturday Classification Modal Dialog -->
+<div id="saturdayModalOverlay" class="modal-overlay" style="display: none;">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3 id="satModalDateTitle">Saturday Schedule</h3>
+            <button type="button" class="btn-close" onclick="closeSaturdayModal()">&times;</button>
+        </div>
+        <form method="post" action="{% url 'saturday_schedule' %}" id="satScheduleForm">
+            {% csrf_token %}
+            <input type="hidden" name="date" id="satModalDateInput">
+            <div class="modal-body">
+                <p class="modal-desc">Select working schedule type for this date:</p>
+                <div class="sat-options-buttons">
+                    <button type="submit" name="saturday_type" value="working" class="btn btn-sat-select btn-sat-working-action">
+                        <span class="sat-opt-title">👔 Working Saturday</span>
+                        <span class="sat-opt-desc">Mandatory 09h 15m daily target. Counts as eligible working day.</span>
+                    </button>
+                    <button type="submit" name="saturday_type" value="off" class="btn btn-sat-select btn-sat-off-action">
+                        <span class="sat-opt-title">☕ Off Saturday / Holiday</span>
+                        <span class="sat-opt-desc">Target is 00h 00m. Any hours worked contribute as extra credit.</span>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" onclick="closeSaturdayModal()">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Chart data hidden elements for JS -->
+<div id="chartDataContainer"
+     data-daily-labels='{{ daily_chart_labels_json|safe }}'
+     data-daily-values='{{ daily_chart_values_json|safe }}'
+     data-daily-colors='{{ daily_chart_colors_json|safe }}'
+     data-weekly-labels='{{ weekly_chart_labels_json|safe }}'
+     data-weekly-values='{{ weekly_chart_values_json|safe }}'
+     data-weekly-colors='{{ weekly_chart_colors_json|safe }}'
+     data-target-hours='{{ daily_target_hours }}'>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<!-- Chart.js 4 CDN with graceful handling -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/js/analytics.js"></script>
+{% endblock %}

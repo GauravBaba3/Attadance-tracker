@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-entry">
+    <!-- Date Navigation Section -->
+    <div class="card date-nav-card">
+        <div class="date-nav-container">
+            <a href="{% url 'entry_date' prev_date_iso %}" class="btn btn-outline nav-btn nav-btn-prev" title="Previous Day" aria-label="Previous day">
+                <svg class="nav-chevron" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                <span class="nav-btn-label">Previous Day</span>
+            </a>
+
+            <div class="date-picker-wrapper">
+                <button type="button" id="datePickerTrigger" class="date-display-trigger" aria-haspopup="dialog" aria-expanded="false" title="Click to open calendar date picker">
+                    <span class="calendar-icon" aria-hidden="true">📅</span>
+                    <span class="date-text">{{ target_date_display }}</span>
+                    {% if is_today %}
+                        <span class="badge badge-today">Today</span>
+                    {% endif %}
+                    <svg class="date-trigger-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                {% if not is_today %}
+                    <a href="{% url 'entry' %}" class="btn-today-mini" title="Jump to Today">Today</a>
+                {% endif %}
+            </div>
+
+            <div class="date-nav-right">
+                {% if not is_today %}
+                    <a href="{% url 'entry' %}" class="btn btn-text btn-today desktop-only" title="Jump to Today">Today</a>
+                {% endif %}
+                <a href="{% url 'entry_date' next_date_iso %}" class="btn btn-outline nav-btn nav-btn-next" title="Next Day" aria-label="Next day">
+                    <span class="nav-btn-label">Next Day</span>
+                    <svg class="nav-chevron" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    {% if is_saturday %}
+        <div class="card saturday-status-banner">
+            <div class="saturday-banner-content">
+                <span class="sat-icon">📅</span>
+                <span class="sat-text">
+                    Saturday Schedule: <strong>{{ daily_summary.saturday_label }}</strong>
+                </span>
+                <span class="badge badge-{% if daily_summary.saturday_type == 'working' %}achieved{% elif daily_summary.saturday_type == 'off' %}weekly_off{% else %}not_set{% endif %}">
+                    {{ daily_summary.saturday_label }}
+                </span>
+            </div>
+            <a href="{% url 'analytics' %}?year={{ target_date.year }}&month={{ target_date.month }}#monthlyCalendarSection" class="btn btn-sm btn-outline" title="Change Saturday schedule in Monthly Calendar">
+                Manage in Calendar &rarr;
+            </a>
+        </div>
+    {% endif %}
+
+    <div class="grid grid-2col entry-grid">
+        <!-- Attendance Entry Form Card -->
+        <div class="card form-card">
+            <div class="card-header">
+                <h2>
+                    {% if record %}Edit Attendance{% else %}Record Attendance{% endif %}
+                </h2>
+                <span class="header-sub">Date: {{ target_date|date:"d M Y" }}</span>
+            </div>
+
+            {% if is_future %}
+                <div class="alert alert-warning future-date-banner">
+                    <span>⚠️ <strong>Future Date:</strong> Attendance cannot be submitted in advance. You can preview calendar dates or configure Saturday policy in Analytics.</span>
+                </div>
+            {% endif %}
+
+            <form method="post" action="{% url 'entry_date' target_date_iso %}" class="attendance-form" novalidate>
+                {% csrf_token %}
+
+                {% if form.non_field_errors %}
+                    <div class="alert alert-error">
+                        {{ form.non_field_errors }}
+                    </div>
+                {% endif %}
+
+                <!-- Attendance Status -->
+                <div class="form-group">
+                    <label for="id_status" class="form-label">Attendance Status</label>
+                    {{ form.status }}
+                    {% if form.status.errors %}
+                        <div class="field-error">{{ form.status.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <!-- Check-in and Check-out Times (Present status) -->
+                <div id="presentFields" class="time-fields-group">
+                    <div class="grid grid-2col time-inputs">
+                        <div class="form-group">
+                            <label for="id_check_in" class="form-label">
+                                Check-in Time <span class="required">*</span>
+                            </label>
+                            {{ form.check_in }}
+                            <small class="form-hint">Working window starts at 08:30 AM</small>
+                            {% if form.check_in.errors %}
+                                <div class="field-error">{{ form.check_in.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="form-group">
+                            <label for="id_check_out" class="form-label">
+                                Check-out Time
+                                {% if not is_today %}<span class="required">*</span>{% endif %}
+                            </label>
+                            {{ form.check_out }}
+                            <small class="form-hint">
+                                {% if is_today %}
+                                    Optional for today (tracks in progress)
+                                {% else %}
+                                    Window closes at 07:30 PM
+                                {% endif %}
+                            </small>
+                            {% if form.check_out.errors %}
+                                <div class="field-error">{{ form.check_out.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Leave Reason (Leave status) -->
+                <div id="leaveFields" class="leave-fields-group" style="display: none;">
+                    <div class="form-group">
+                        <label for="id_leave_reason" class="form-label">
+                            Leave Reason <span class="required">*</span>
+                        </label>
+                        {{ form.leave_reason }}
+                        <small class="form-hint">e.g. Sick leave, Personal work, Medical appointment, Vacation</small>
+                        {% if form.leave_reason.errors %}
+                            <div class="field-error">{{ form.leave_reason.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Notes (optional) -->
+                <div class="form-group">
+                    <label for="id_notes" class="form-label">Notes (Optional)</label>
+                    {{ form.notes }}
+                    {% if form.notes.errors %}
+                        <div class="field-error">{{ form.notes.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-save" {% if is_future %}disabled title="Attendance cannot be submitted in advance for future dates"{% endif %}>
+                        Save Attendance
+                    </button>
+                    {% if record %}
+                        <span class="last-saved-meta">
+                            Last updated: {{ record.updated_at|date:"h:i A, d M" }}
+                        </span>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+
+        <!-- Daily Working-Hour Summary Card -->
+        <div class="card summary-card">
+            <div class="card-header">
+                <h2>Daily Working Summary</h2>
+                <span class="badge badge-{{ daily_summary.badge_type }}">
+                    {{ daily_summary.status_label }}
+                </span>
+            </div>
+
+            <div class="summary-body">
+                <!-- Progress Bar -->
+                <div class="progress-section">
+                    <div class="progress-labels">
+                        <span class="progress-title">Daily Target Progress</span>
+                        <span class="progress-pct">{{ daily_summary.progress_pct }}%</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar-fill progress-fill-{{ daily_summary.badge_type }}" style="width: {{ daily_summary.progress_pct }}%;"></div>
+                    </div>
+                </div>
+
+                <!-- Metrics Rows -->
+                <div class="summary-metrics">
+                    <div class="metric-row">
+                        <span class="metric-name">Required Daily Target</span>
+                        <span class="metric-val">{{ daily_summary.required_formatted }}</span>
+                    </div>
+
+                    <div class="metric-row highlight-metric">
+                        <span class="metric-name">
+                            Completed Hours
+                            {% if daily_summary.is_in_progress %}
+                                <span class="badge-mini badge-progress">Live Estimate</span>
+                            {% endif %}
+                        </span>
+                        <span class="metric-val text-bold">{{ daily_summary.worked_formatted }}</span>
+                    </div>
+
+                    {% if daily_summary.extra_minutes > 0 %}
+                        <div class="metric-row surplus-metric">
+                            <span class="metric-name">Extra Hours Earned</span>
+                            <span class="metric-val text-green">+{{ daily_summary.extra_formatted }}</span>
+                        </div>
+                    {% else %}
+                        <div class="metric-row">
+                            <span class="metric-name">Remaining Hours Needed</span>
+                            <span class="metric-val {% if daily_summary.remaining_minutes > 0 and not daily_summary.is_today and daily_summary.badge_type == 'below' %}text-red{% endif %}">
+                                {{ daily_summary.remaining_formatted }}
+                            </span>
+                        </div>
+                    {% endif %}
+
+                    <div class="metric-row status-metric">
+                        <span class="metric-name">Daily Status</span>
+                        <span class="metric-val status-text-{{ daily_summary.badge_type }}">
+                            {{ daily_summary.status_label }}
+                        </span>
+                    </div>
+                </div>
+
+                {% if daily_summary.is_in_progress %}
+                    <div class="info-callout in-progress-callout">
+                        <div class="callout-icon">ℹ️</div>
+                        <div class="callout-text">
+                            <strong>In Progress:</strong> Check-in is saved. Completed hours are calculated dynamically based on current time (capped at 07:30 PM). Add check-out at the end of your workday to finalize.
+                        </div>
+                    </div>
+                {% endif %}
+
+                {% if daily_summary.badge_type == 'weekly_off' %}
+                    <div class="info-callout">
+                        <div class="callout-icon">☕</div>
+                        <div class="callout-text">
+                            This date is designated as a <strong>Weekly Off / Holiday</strong>. Required target hours are 00h 00m.
+                        </div>
+                    </div>
+                {% elif daily_summary.badge_type == 'leave' %}
+                    <div class="info-callout">
+                        <div class="callout-icon">📝</div>
+                        <div class="callout-text">
+                            Recorded as <strong>Leave</strong>. Reason: <em>{{ daily_summary.leave_reason }}</em>
+                        </div>
+                    </div>
+                {% endif %}
+
+                <!-- Window Info Box -->
+                <!-- <div class="window-info-box">
+                    <span class="info-label">Calculation Window:</span>
+                    <span class="info-value">08:30 AM &ndash; 07:30 PM (Max 11h 00m)</span>
+                </div> -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Interactive Month-Year-Date Picker Modal -->
+    <div id="datePickerModalOverlay" class="modal-overlay date-picker-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="datePickerModalTitle">
+        <div class="modal-card date-picker-card">
+            <!-- Modal Header -->
+            <div class="modal-header">
+                <h3 id="datePickerModalTitle">Select Date</h3>
+                <button type="button" id="closeDatePickerBtn" class="btn-close" aria-label="Close date picker">&times;</button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="modal-body date-picker-body">
+                <!-- Fast Month & Year Jump Selectors -->
+                <div class="picker-selectors-row">
+                    <div class="picker-select-wrapper">
+                        <label for="pickerMonthSelect" class="sr-only">Month</label>
+                        <select id="pickerMonthSelect" class="form-select picker-select" aria-label="Select month">
+                            <option value="0">January</option>
+                            <option value="1">February</option>
+                            <option value="2">March</option>
+                            <option value="3">April</option>
+                            <option value="4">May</option>
+                            <option value="5">June</option>
+                            <option value="6">July</option>
+                            <option value="7">August</option>
+                            <option value="8">September</option>
+                            <option value="9">October</option>
+                            <option value="10">November</option>
+                            <option value="11">December</option>
+                        </select>
+                    </div>
+                    <div class="picker-select-wrapper">
+                        <label for="pickerYearSelect" class="sr-only">Year</label>
+                        <select id="pickerYearSelect" class="form-select picker-select" aria-label="Select year">
+                            <!-- Dynamically generated by JS -->
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Month Chevron Navigation Bar -->
+                <div class="picker-nav-bar">
+                    <button type="button" id="pickerPrevMonthBtn" class="btn btn-outline picker-nav-btn" title="Previous Month" aria-label="Previous month">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    </button>
+                    <div id="pickerMonthYearLabel" class="picker-month-year-label">November 2026</div>
+                    <button type="button" id="pickerNextMonthBtn" class="btn btn-outline picker-nav-btn" title="Next Month" aria-label="Next month">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                    </button>
+                </div>
+
+                <!-- 7-Column Calendar Grid -->
+                <div class="picker-calendar-grid">
+                    <div class="picker-grid-weekdays">
+                        <span title="Monday">M</span>
+                        <span title="Tuesday">T</span>
+                        <span title="Wednesday">W</span>
+                        <span title="Thursday">T</span>
+                        <span title="Friday">F</span>
+                        <span title="Saturday" class="weekday-sat">S</span>
+                        <span title="Sunday" class="weekday-sun">S</span>
+                    </div>
+                    <div id="pickerGridDays" class="picker-grid-days">
+                        <!-- Populated dynamically by JS -->
+                    </div>
+                </div>
+
+                <!-- Visual Indicators Legend -->
+                <div class="picker-legend">
+                    <span class="legend-item"><span class="legend-box box-selected"></span> Selected</span>
+                    <span class="legend-item"><span class="legend-box box-today"></span> Today</span>
+                    <span class="legend-item"><span class="legend-dot dot-record"></span> Attendance</span>
+                </div>
+            </div>
+
+            <!-- Modal Footer Actions -->
+            <div class="modal-footer picker-footer">
+                <button type="button" id="pickerTodayBtn" class="btn btn-outline btn-picker-today" title="Jump to today's date">
+                    📅 Today
+                </button>
+                <button type="button" id="pickerCancelBtn" class="btn btn-outline" title="Close date picker">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden data container for JS -->
+    <div id="pickerDataContainer"
+         data-target-date="{{ target_date_iso }}"
+         data-today-date="{{ today_iso }}"
+         data-recorded-dates='{{ recorded_dates_json|safe }}'>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/entry.js"></script>
+{% endblock %}

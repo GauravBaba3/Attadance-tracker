@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-settings">
+    <div class="grid grid-2col settings-grid">
+        <!-- Settings Form Card -->
+        <div class="card form-card">
+            <div class="card-header">
+                <h2>Attendance Settings</h2>
+                <!-- <span class="header-sub">Configure your company's schedule and calculation policies</span> -->
+            </div>
+
+            <form method="post" action="{% url 'settings' %}" class="settings-form">
+                {% csrf_token %}
+
+                {% if form.non_field_errors %}
+                    <div class="alert alert-error">
+                        {{ form.non_field_errors }}
+                    </div>
+                {% endif %}
+
+                <!-- Section 1: Weekly Off Days -->
+                <div class="settings-section">
+                    <label class="settings-section-title">
+                        1. Weekly Off Days
+                    </label>
+                    <!-- <p class="settings-section-desc">
+                        Select which days of the week are designated non-working days in your company. These days are excluded from required working-hour targets.
+                    </p> -->
+                    <!-- <div class="info-callout settings-saturday-note">
+                        <div class="callout-icon">📌</div>
+                        <div class="callout-text">
+                            <strong>Saturday Policy:</strong> Saturday schedules are managed directly from the monthly calendar on the Analytics page. Individual date-based classifications override any global weekly off setting.
+                        </div>
+                    </div> -->
+                    <div class="weekday-checkbox-grid">
+                        {% for choice in form.weekly_off_days %}
+                            <label class="checkbox-pill">
+                                {{ choice.tag }}
+                                <span class="pill-label">{{ choice.choice_label }}</span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                    {% if form.weekly_off_days.errors %}
+                        <div class="field-error">{{ form.weekly_off_days.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <!-- Section 2: Leave Calculation Policy -->
+                <div class="settings-section">
+                    <label class="settings-section-title">
+                        2. Leave Calculation Policy
+                    </label>
+                    <!-- <p class="settings-section-desc">
+                        Choose whether approved leave days should reduce your monthly target denominator or remain as expected hours.
+                    </p> -->
+                    <div class="radio-options-list">
+                        {% for radio in form.leave_policy %}
+                            <label class="radio-card">
+                                {{ radio.tag }}
+                                <div class="radio-content">
+                                    <span class="radio-title">{{ radio.choice_label }}</span>
+                                </div>
+                            </label>
+                        {% endfor %}
+                    </div>
+                    {% if form.leave_policy.errors %}
+                        <div class="field-error">{{ form.leave_policy.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-save">
+                        Save Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Read-Only Rules Card -->
+        <div class="card rules-card">
+            <div class="card-header">
+                <h2>Company Attendance Rules</h2>
+                <!-- <span class="header-sub">Pre-configured operational parameters</span> -->
+            </div>
+
+            <div class="rules-body">
+                <!-- <p class="rules-intro">
+                    These core rules govern all working hour, daily target, and average calculations in accordance with your company's policy:
+                </p> -->
+
+                <div class="rules-list">
+                    {% for rule in read_only_rules %}
+                        <div class="rule-item">
+                            <span class="rule-name">{{ rule.label }}</span>
+                            <span class="rule-value">{{ rule.value }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+
+                <!-- <div class="info-callout rules-note">
+                    <div class="callout-icon">📌</div>
+                    <div class="callout-text">
+                        <strong>Window Clipping Rule:</strong> Check-ins earlier than 08:30 AM are clipped to 08:30 AM. Check-outs later than 07:30 PM are clipped to 07:30 PM. Work completed outside this 11-hour window is not counted.
+                    </div>
+                </div> -->
+
+                <!-- <div class="info-callout rules-note">
+                    <div class="callout-icon">💡</div>
+                    <div class="callout-text">
+                        <strong>Deficit Compensation:</strong> Deficits from one day or week can be compensated by working extra hours on another day within the same calendar month.
+                    </div>
+                </div> -->
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

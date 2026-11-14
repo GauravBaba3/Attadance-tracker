@@ -1,0 +1,13 @@
+{
+  "0": "AttendanceEntryForm",
+  "1": "AttendanceSettings",
+  "2": "DailyCalculationTests",
+  "4": "views.py",
+  "5": "tests.py",
+  "6": "models.py",
+  "8": "WeeklyAndMonthlyCalculationTests",
+  "9": "ViewIntegrationTests",
+  "10": "is_day_eligible_for_target",
+  "12": "calculate_live_progress_minutes",
+  "13": "settings.py"
+}

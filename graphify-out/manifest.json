@@ -1,0 +1,231 @@
+{
+  ".agents/skills/plugin.json": {
+    "mtime": 1794328138.2640195,
+    "seen": 1794637666.5710685,
+    "ast_hash": "057289c9c5d35deaddd411157def3a47",
+    "semantic_hash": "057289c9c5d35deaddd411157def3a47",
+    "ast_empty": true
+  },
+  "attendance/__init__.py": {
+    "mtime": 1794636922.2462745,
+    "seen": 1794637666.5710685,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "attendance/admin.py": {
+    "mtime": 1794638958.7075324,
+    "seen": 1794639948.9280615,
+    "ast_hash": "a2762aa75a8f0cb04e21f6e2dd947633",
+    "semantic_hash": ""
+  },
+  "attendance/apps.py": {
+    "mtime": 1794636922.2372253,
+    "seen": 1794637666.5710685,
+    "ast_hash": "b379095af780347fb08cfc7187f9c904",
+    "semantic_hash": "b379095af780347fb08cfc7187f9c904"
+  },
+  "attendance/forms.py": {
+    "mtime": 1794638990.080134,
+    "seen": 1794639948.9280615,
+    "ast_hash": "a4315c09f5bf0597446e58cb045d0de9",
+    "semantic_hash": ""
+  },
+  "attendance/migrations/0001_initial.py": {
+    "mtime": 1794637349.6771028,
+    "seen": 1794637666.5710685,
+    "ast_hash": "fc5ba6bb2e84bcce0573d9ec316126c5",
+    "semantic_hash": "fc5ba6bb2e84bcce0573d9ec316126c5"
+  },
+  "attendance/migrations/__init__.py": {
+    "mtime": 1794636922.2462745,
+    "seen": 1794637666.5710685,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "attendance/models.py": {
+    "mtime": 1794638948.1692543,
+    "seen": 1794639948.9280615,
+    "ast_hash": "e06c233f3ca5689c5cd6be666411aaf8",
+    "semantic_hash": ""
+  },
+  "attendance/services.py": {
+    "mtime": 1794639133.0137005,
+    "seen": 1794639948.9280615,
+    "ast_hash": "baebbe8df2628bf65b216f3ac5be1710",
+    "semantic_hash": ""
+  },
+  "attendance/tests.py": {
+    "mtime": 1794646848.7931216,
+    "seen": 1794647177.0233102,
+    "ast_hash": "5a7b1f6f9162be1ff363818f9c1e64b2",
+    "semantic_hash": ""
+  },
+  "attendance/urls.py": {
+    "mtime": 1794639182.1015067,
+    "seen": 1794639948.9280615,
+    "ast_hash": "0aa9cf3061ba08fece1fa8179ee36688",
+    "semantic_hash": ""
+  },
+  "attendance/views.py": {
+    "mtime": 1794647140.8087368,
+    "seen": 1794647177.0233102,
+    "ast_hash": "bf500a0a89f3fd587a1a6acfd806e4bb",
+    "semantic_hash": ""
+  },
+  "attendance_tracker/__init__.py": {
+    "mtime": 1794636914.175295,
+    "seen": 1794637666.5710685,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "attendance_tracker/asgi.py": {
+    "mtime": 1794636914.1565745,
+    "seen": 1794637666.5710685,
+    "ast_hash": "397c0a70db02b88c8a30e21fcaa425a1",
+    "semantic_hash": "397c0a70db02b88c8a30e21fcaa425a1"
+  },
+  "attendance_tracker/settings.py": {
+    "mtime": 1794646758.3996022,
+    "seen": 1794647177.0233102,
+    "ast_hash": "73c50a9c472045ec5f94370a0b5740a5",
+    "semantic_hash": ""
+  },
+  "attendance_tracker/urls.py": {
+    "mtime": 1794646642.9660175,
+    "seen": 1794647177.0233102,
+    "ast_hash": "d2f86aa2a3f8c45ef400e2f34b063e22",
+    "semantic_hash": ""
+  },
+  "attendance_tracker/wsgi.py": {
+    "mtime": 1794636914.175295,
+    "seen": 1794637666.5710685,
+    "ast_hash": "1a174af7e6843b0c633cddd17aa898b6",
+    "semantic_hash": "1a174af7e6843b0c633cddd17aa898b6"
+  },
+  "manage.py": {
+    "mtime": 1794636914.1565745,
+    "seen": 1794637666.5710685,
+    "ast_hash": "0025c5a3117d53e32f7101bfae487ea0",
+    "semantic_hash": "0025c5a3117d53e32f7101bfae487ea0"
+  },
+  "static/js/analytics.js": {
+    "mtime": 1794641725.4147675,
+    "seen": 1794642426.8385518,
+    "ast_hash": "dfdc52bba4e163962ac8526e6fbc393d",
+    "semantic_hash": ""
+  },
+  "static/js/entry.js": {
+    "mtime": 1794643679.2080748,
+    "seen": 1794644088.277626,
+    "ast_hash": "90834fd3e9b9a45853aa155528a4b118",
+    "semantic_hash": ""
+  },
+  "attendance/migrations/0002_saturdayschedule.py": {
+    "mtime": 1794638964.957843,
+    "seen": 1794639948.9280615,
+    "ast_hash": "512e8207dd2e591c98274a39749797f0",
+    "semantic_hash": ""
+  },
+  ".agents/rules/ponytail.md": {
+    "mtime": 1794328137.901203,
+    "seen": 1794639948.9280615,
+    "ast_hash": "cd64a670c05b6e86a262c2aeacefc619",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-audit/SKILL.md": {
+    "mtime": 1794328138.2693381,
+    "seen": 1794639948.9280615,
+    "ast_hash": "3c74cf12a43402931cf527ba67ea352f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-debt/SKILL.md": {
+    "mtime": 1794328138.2721171,
+    "seen": 1794639948.9280615,
+    "ast_hash": "264761c906ba1bda3d66c6f8580c5afd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-gain/SKILL.md": {
+    "mtime": 1794328138.27436,
+    "seen": 1794639948.9280615,
+    "ast_hash": "9898c646647eb82bd0470c4031dc4044",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-help/SKILL.md": {
+    "mtime": 1794328138.277186,
+    "seen": 1794639948.9280615,
+    "ast_hash": "1a41061b18edaf621502403232766cbc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-review/SKILL.md": {
+    "mtime": 1794328138.2782753,
+    "seen": 1794639948.9280615,
+    "ast_hash": "599ba68a9bd0134e902b4158a4efd271",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail/SKILL.md": {
+    "mtime": 1794328138.2665143,
+    "seen": 1794639948.9280615,
+    "ast_hash": "1dfb5c89a3089b4ee76f314258b7a2b3",
+    "semantic_hash": ""
+  },
+  "IMPLEMENTATION_PLAN.md": {
+    "mtime": 1794636902.1052911,
+    "seen": 1794639948.9280615,
+    "ast_hash": "c02b794fa479e9f5d09492e142ad7abe",
+    "semantic_hash": ""
+  },
+  "SATURDAY_SCHEDULING_UPDATE_PLAN.md": {
+    "mtime": 1794638939.5619106,
+    "seen": 1794639948.9280615,
+    "ast_hash": "87930d6339089401f9f884911e7bef9e",
+    "semantic_hash": ""
+  },
+  "requirements.txt": {
+    "mtime": 1794646994.0223975,
+    "seen": 1794647177.0233102,
+    "ast_hash": "3b8bd29fc25aaad28ea8ed22836fb899",
+    "semantic_hash": ""
+  },
+  "templates/attendance/analytics.html": {
+    "mtime": 1794644660.2455108,
+    "seen": 1794647177.0233102,
+    "ast_hash": "57498783d0601c86255bb3b18107b57f",
+    "semantic_hash": ""
+  },
+  "templates/attendance/entry.html": {
+    "mtime": 1794644334.7562866,
+    "seen": 1794647177.0233102,
+    "ast_hash": "aa5d6423f500f31cc498ebbc9fd07abe",
+    "semantic_hash": ""
+  },
+  "templates/attendance/settings.html": {
+    "mtime": 1794644986.6378846,
+    "seen": 1794647177.0233102,
+    "ast_hash": "49303202238d3a1f8f3246ea799605f7",
+    "semantic_hash": ""
+  },
+  "templates/base.html": {
+    "mtime": 1794644372.9635928,
+    "seen": 1794647177.0233102,
+    "ast_hash": "b9359e02aba52faeb3f1d477ff2ddbba",
+    "semantic_hash": ""
+  },
+  "MOBILE_RESPONSIVE_PLAN.md": {
+    "mtime": 1794641491.5716345,
+    "seen": 1794642426.8385518,
+    "ast_hash": "9338e1d29f1976ce6eeeca6b6805d894",
+    "semantic_hash": ""
+  },
+  "build.sh": {
+    "mtime": 1794646573.5825624,
+    "seen": 1794647177.0233102,
+    "ast_hash": "8ffbe4a89f0104e484f7aa588cd75e3e",
+    "semantic_hash": ""
+  },
+  "RENDER_POSTGRESQL_DEPLOYMENT_PLAN.md": {
+    "mtime": 1794647085.6837,
+    "seen": 1794647177.0233102,
+    "ast_hash": "27767e36b4ebec07654b585ae929626f",
+    "semantic_hash": ""
+  }
+}
