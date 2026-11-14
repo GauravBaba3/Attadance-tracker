@@ -249,8 +249,13 @@ def settings_view(request):
     return render(request, 'attendance/settings.html', context)
 
 
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_safe
+
 @csrf_exempt
-@require_GET
+@require_safe
 def health(request):
     """
     Application liveness endpoint for external uptime monitors.
@@ -260,4 +265,5 @@ def health(request):
         "status": "ok",
         "message": "Application is running successfully."
     })
+
 
