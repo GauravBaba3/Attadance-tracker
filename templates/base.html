@@ -1,16 +1,17 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% if page_title %}{{ page_title }} - {% endif %}Office Hours Tracker</title>
-    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
     <header class="navbar">
         <div class="nav-container">
-            <a href="{% url 'entry' %}" class="nav-brand" title="Office Hours Tracker">
+            <a href="{% if user.is_authenticated %}{% url 'entry' %}{% else %}{% url 'login' %}{% endif %}" class="nav-brand" title="Office Hours Tracker">
                 <span class="brand-icon">⏱️</span>
                 <span class="brand-title">
                     <span class="brand-title-full">Office Hours Tracker</span>
@@ -18,15 +19,31 @@
                 </span>
             </a>
             <nav class="nav-links" aria-label="Main Navigation">
-                <a href="{% url 'entry' %}" class="nav-link {% if request.resolver_match.url_name == 'entry' or request.resolver_match.url_name == 'entry_root' or request.resolver_match.url_name == 'entry_date' %}active{% endif %}">
-                    Daily Entry
-                </a>
-                <a href="{% url 'analytics' %}" class="nav-link {% if request.resolver_match.url_name == 'analytics' %}active{% endif %}">
-                    Analytics
-                </a>
-                <a href="{% url 'settings' %}" class="nav-link {% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
-                    Settings
-                </a>
+                {% if user.is_authenticated %}
+                    <a href="{% url 'entry' %}" class="nav-link {% if request.resolver_match.url_name == 'entry' or request.resolver_match.url_name == 'entry_root' or request.resolver_match.url_name == 'entry_date' %}active{% endif %}">
+                        Daily Entry
+                    </a>
+                    <a href="{% url 'analytics' %}" class="nav-link {% if request.resolver_match.url_name == 'analytics' %}active{% endif %}">
+                        Analytics
+                    </a>
+                    <a href="{% url 'settings' %}" class="nav-link {% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
+                        Settings
+                    </a>
+                    <a href="{% url 'profile' %}" class="nav-link {% if request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                        Profile
+                    </a>
+                    <form method="post" action="{% url 'logout' %}" class="nav-logout-form">
+                        {% csrf_token %}
+                        <button type="submit" class="nav-link nav-logout-btn">Logout</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'login' %}" class="nav-link {% if request.resolver_match.url_name == 'login' %}active{% endif %}">
+                        Sign In
+                    </a>
+                    <a href="{% url 'register' %}" class="nav-link {% if request.resolver_match.url_name == 'register' %}active{% endif %}">
+                        Create Account
+                    </a>
+                {% endif %}
             </nav>
         </div>
     </header>

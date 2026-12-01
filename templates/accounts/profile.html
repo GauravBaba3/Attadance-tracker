@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-settings">
+    <div class="grid grid-2col settings-grid">
+        <!-- Profile Details Card -->
+        <div class="card form-card">
+            <div class="card-header">
+                <h2>Profile Details</h2>
+                <span class="header-sub">Manage your account information</span>
+            </div>
+
+            <form method="post" action="{% url 'profile' %}" class="settings-form" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update_profile">
+
+                {% if profile_form.non_field_errors %}
+                    <div class="alert alert-error">
+                        {{ profile_form.non_field_errors }}
+                    </div>
+                {% endif %}
+
+                <div class="form-group">
+                    <label for="{{ profile_form.full_name.id_for_label }}" class="form-label">{{ profile_form.full_name.label }} <span class="required">*</span></label>
+                    {{ profile_form.full_name }}
+                    {% if profile_form.full_name.errors %}
+                        <div class="field-error">{{ profile_form.full_name.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-group">
+                    <label for="{{ profile_form.email.id_for_label }}" class="form-label">{{ profile_form.email.label }} <span class="required">*</span></label>
+                    {{ profile_form.email }}
+                    <small class="form-hint">Your email address is used to sign in.</small>
+                    {% if profile_form.email.errors %}
+                        <div class="field-error">{{ profile_form.email.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-save">Save Profile</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Change Password Card -->
+        <div class="card form-card">
+            <div class="card-header">
+                <h2>Change Password</h2>
+                <span class="header-sub">Update your login credentials</span>
+            </div>
+
+            <form method="post" action="{% url 'profile' %}" class="settings-form" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="change_password">
+
+                {% if password_form.non_field_errors %}
+                    <div class="alert alert-error">
+                        {{ password_form.non_field_errors }}
+                    </div>
+                {% endif %}
+
+                <div class="form-group">
+                    <label for="{{ password_form.old_password.id_for_label }}" class="form-label">{{ password_form.old_password.label }} <span class="required">*</span></label>
+                    {{ password_form.old_password }}
+                    {% if password_form.old_password.errors %}
+                        <div class="field-error">{{ password_form.old_password.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-group">
+                    <label for="{{ password_form.new_password1.id_for_label }}" class="form-label">{{ password_form.new_password1.label }} <span class="required">*</span></label>
+                    {{ password_form.new_password1 }}
+                    {% if password_form.new_password1.errors %}
+                        <div class="field-error">{{ password_form.new_password1.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-group">
+                    <label for="{{ password_form.new_password2.id_for_label }}" class="form-label">{{ password_form.new_password2.label }} <span class="required">*</span></label>
+                    {{ password_form.new_password2 }}
+                    {% if password_form.new_password2.errors %}
+                        <div class="field-error">{{ password_form.new_password2.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-save">Change Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

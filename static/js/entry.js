@@ -1,11 +1,15 @@
 /**
  * Daily Attendance Entry interactive script:
- * - Dynamic form fields toggle based on attendance status (Present vs Leave vs Weekly Off)
+ * - Dynamic form fields toggle based on attendance status (Present vs Leave categories vs Weekly Off)
+ * - Historical Check-in / Check-out suggestion chips (explicit click replaces value; focus never overwrites)
+ * - Default Logout confirmation modal (past dates or today when IST current time >= configured default)
  * - Interactive Month-Year-Date Picker Modal with fast jump, chevron nav, and indicators
  * - Unsaved form changes protection when navigating dates
  */
 
 document.addEventListener('DOMContentLoaded', function () {
+    const LEAVE_STATUSES = new Set(['company_leave', 'paid_leave', 'unpaid_leave']);
+
     // -------------------------------------------------------------------------
     // 1. Status and Form Fields Toggle
     // -------------------------------------------------------------------------
@@ -20,11 +24,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (val === 'present') {
             if (presentFields) presentFields.style.display = 'block';
             if (leaveFields) leaveFields.style.display = 'none';
-        } else if (val === 'leave') {
+        } else if (LEAVE_STATUSES.has(val)) {
             if (presentFields) presentFields.style.display = 'none';
             if (leaveFields) leaveFields.style.display = 'block';
         } else {
-            // weekly_off or other
             if (presentFields) presentFields.style.display = 'none';
             if (leaveFields) leaveFields.style.display = 'none';
         }
@@ -70,7 +73,6 @@ document.addEventListener('DOMContentLoaded', function () {
         window.location.href = url;
     }
 
-    // Protect existing previous/next/today navigation links
     document.querySelectorAll('.nav-btn-prev, .nav-btn-next, .btn-today, .btn-today-mini').forEach(link => {
         link.addEventListener('click', function (e) {
             if (hasUnsavedChanges()) {
@@ -85,9 +87,124 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     // -------------------------------------------------------------------------
-    // 3. Interactive Date Picker Modal
+    // 3. Historical Time Suggestions
+    // -------------------------------------------------------------------------
+    document.querySelectorAll('.time-suggestion-chip').forEach(chip => {
+        chip.addEventListener('click', function () {
+            const targetId = this.dataset.targetInput;
+            const timeVal = this.dataset.time;
+            const inputEl = targetId ? document.getElementById(targetId) : null;
+            if (!inputEl || !timeVal) return;
+
+            inputEl.value = timeVal;
+            inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+            inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+            inputEl.focus();
+        });
+    });
+
+    // -------------------------------------------------------------------------
+    // 4. Default Logout Confirmation Dialog
     // -------------------------------------------------------------------------
     const pickerDataEl = document.getElementById('pickerDataContainer');
+    const attendanceForm = document.getElementById('attendanceEntryForm');
+    const applyDefaultLogoutInput = document.getElementById('id_apply_default_logout');
+    const defaultLogoutOverlay = document.getElementById('defaultLogoutModalOverlay');
+    const confirmDefaultLogoutBtn = document.getElementById('confirmDefaultLogoutBtn');
+    const cancelDefaultLogoutBtn = document.getElementById('cancelDefaultLogoutBtn');
+    const closeDefaultLogoutBtn = document.getElementById('closeDefaultLogoutBtn');
+
+    function getCurrentKolkataHHMM() {
+        try {
+            const formatted = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Kolkata',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false
+            }).format(new Date());
+            return formatted === '24:00' ? '00:00' : formatted;
+        } catch (err) {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            return `${hh}:${mm}`;
+        }
+    }
+
+    function openDefaultLogoutModal() {
+        if (!defaultLogoutOverlay) return;
+        defaultLogoutOverlay.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        if (confirmDefaultLogoutBtn) confirmDefaultLogoutBtn.focus();
+    }
+
+    function closeDefaultLogoutModal() {
+        if (!defaultLogoutOverlay) return;
+        defaultLogoutOverlay.style.display = 'none';
+        document.body.style.overflow = '';
+        if (applyDefaultLogoutInput) applyDefaultLogoutInput.value = '0';
+    }
+
+    if (attendanceForm && pickerDataEl && defaultLogoutOverlay) {
+        const defaultLogoutEnabled = pickerDataEl.dataset.defaultLogoutEnabled === 'true';
+        const defaultLogoutTime = pickerDataEl.dataset.defaultLogoutTime || '';
+        const targetDateForLogout = pickerDataEl.dataset.targetDate || '';
+        const todayDateForLogout = pickerDataEl.dataset.todayDate || '';
+
+        attendanceForm.addEventListener('submit', function (e) {
+            if (!defaultLogoutEnabled || !defaultLogoutTime) return;
+            if (applyDefaultLogoutInput && applyDefaultLogoutInput.value === '1') return;
+
+            const isPresent = statusSelect && statusSelect.value === 'present';
+            const hasCheckIn = checkInInput && checkInInput.value.trim() !== '';
+            const missingCheckOut = checkOutInput && checkOutInput.value.trim() === '';
+
+            if (!isPresent || !hasCheckIn || !missingCheckOut) return;
+
+            const isPastDate = targetDateForLogout && todayDateForLogout && targetDateForLogout < todayDateForLogout;
+            const isTodayEligible = (
+                targetDateForLogout === todayDateForLogout
+                && getCurrentKolkataHHMM() >= defaultLogoutTime
+            );
+
+            if (isPastDate || isTodayEligible) {
+                e.preventDefault();
+                openDefaultLogoutModal();
+            }
+        });
+
+        if (confirmDefaultLogoutBtn) {
+            confirmDefaultLogoutBtn.addEventListener('click', function () {
+                if (applyDefaultLogoutInput) {
+                    applyDefaultLogoutInput.value = '1';
+                }
+                defaultLogoutOverlay.style.display = 'none';
+                document.body.style.overflow = '';
+                attendanceForm.submit();
+            });
+        }
+
+        if (cancelDefaultLogoutBtn) {
+            cancelDefaultLogoutBtn.addEventListener('click', closeDefaultLogoutModal);
+        }
+        if (closeDefaultLogoutBtn) {
+            closeDefaultLogoutBtn.addEventListener('click', closeDefaultLogoutModal);
+        }
+        defaultLogoutOverlay.addEventListener('click', function (e) {
+            if (e.target === defaultLogoutOverlay) {
+                closeDefaultLogoutModal();
+            }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && defaultLogoutOverlay.style.display === 'flex') {
+                closeDefaultLogoutModal();
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Interactive Date Picker Modal
+    // -------------------------------------------------------------------------
     const triggerBtn = document.getElementById('datePickerTrigger');
     const modalOverlay = document.getElementById('datePickerModalOverlay');
     const closeBtn = document.getElementById('closeDatePickerBtn');
@@ -125,21 +242,16 @@ document.addEventListener('DOMContentLoaded', function () {
         console.warn("Could not parse recorded dates:", err);
     }
 
-    // Parse target date (selected date)
     const targetParts = targetDateStr.split('-').map(Number);
     const selectedYear = targetParts[0] || new Date().getFullYear();
     const selectedMonth = (targetParts[1] ? targetParts[1] - 1 : new Date().getMonth());
-    const selectedDay = targetParts[2] || new Date().getDate();
 
-    // Parse today date
     const todayParts = todayDateStr.split('-').map(Number);
     const todayYear = todayParts[0] || new Date().getFullYear();
 
-    // Current navigation state in calendar picker
     let viewYear = selectedYear;
     let viewMonth = selectedMonth;
 
-    // Populate Year Select dropdown (covers historical back to 2020 and future up to todayYear + 6)
     function populateYearSelect() {
         if (!yearSelect) return;
         yearSelect.innerHTML = '';
@@ -155,27 +267,20 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Render calendar grid days
     function renderCalendar() {
         if (!daysGrid) return;
         daysGrid.innerHTML = '';
 
-        // Synchronize dropdowns and header label
         if (monthSelect) monthSelect.value = viewMonth;
         if (yearSelect) yearSelect.value = viewYear;
         if (monthYearLabel) {
             monthYearLabel.textContent = `${MONTH_NAMES[viewMonth]} ${viewYear}`;
         }
 
-        // Calculate days in current month
-        // Day 0 of next month is the last day of current month
         const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-
-        // Calculate weekday offset starting on Monday (Mon=0, Sun=6)
         const firstDayWeekday = new Date(viewYear, viewMonth, 1).getDay();
         const startOffset = (firstDayWeekday + 6) % 7;
 
-        // Render empty offset cells
         for (let i = 0; i < startOffset; i++) {
             const emptyCell = document.createElement('div');
             emptyCell.className = 'picker-day-cell picker-day-empty';
@@ -183,7 +288,6 @@ document.addEventListener('DOMContentLoaded', function () {
             daysGrid.appendChild(emptyCell);
         }
 
-        // Render day cells
         for (let d = 1; d <= daysInMonth; d++) {
             const monthStr = String(viewMonth + 1).padStart(2, '0');
             const dayStr = String(d).padStart(2, '0');
@@ -195,37 +299,31 @@ document.addEventListener('DOMContentLoaded', function () {
             dayCell.dataset.date = cellDateStr;
             dayCell.setAttribute('aria-label', `${d} ${MONTH_NAMES[viewMonth]} ${viewYear}`);
 
-            // Weekday check (Sat=5, Sun=6 in Mon-based index)
             const cellDateObj = new Date(viewYear, viewMonth, d);
             const dayOfWeek = (cellDateObj.getDay() + 6) % 7;
             if (dayOfWeek === 5 || dayOfWeek === 6) {
                 dayCell.classList.add('is-weekend');
             }
 
-            // Highlight: Currently Selected Date
             if (cellDateStr === targetDateStr) {
                 dayCell.classList.add('is-selected');
                 dayCell.setAttribute('aria-current', 'date');
             }
 
-            // Highlight: Today's Date
             if (cellDateStr === todayDateStr) {
                 dayCell.classList.add('is-today');
                 dayCell.title = "Today";
             }
 
-            // Indicator: Future Date
             if (cellDateStr > todayDateStr) {
                 dayCell.classList.add('is-future');
             }
 
-            // Inner number
             const numSpan = document.createElement('span');
             numSpan.className = 'picker-day-num';
             numSpan.textContent = d;
             dayCell.appendChild(numSpan);
 
-            // Attendance Record Indicator Dot
             if (recordedDatesSet.has(cellDateStr)) {
                 dayCell.classList.add('has-record');
                 const dot = document.createElement('span');
@@ -234,7 +332,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 dayCell.appendChild(dot);
             }
 
-            // Click listener: Select date and navigate
             dayCell.addEventListener('click', function () {
                 const selected = this.dataset.date;
                 if (selected) {
@@ -260,7 +357,7 @@ document.addEventListener('DOMContentLoaded', function () {
         renderCalendar();
         modalOverlay.style.display = 'flex';
         triggerBtn.setAttribute('aria-expanded', 'true');
-        document.body.style.overflow = 'hidden'; // Prevent background scrolling
+        document.body.style.overflow = 'hidden';
     }
 
     function closeModal() {
@@ -269,27 +366,22 @@ document.addEventListener('DOMContentLoaded', function () {
         document.body.style.overflow = '';
     }
 
-    // Event Listeners for Date Picker Controls
     triggerBtn.addEventListener('click', openModal);
-
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
     if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
 
-    // Close when tapping modal overlay backdrop
     modalOverlay.addEventListener('click', function (e) {
         if (e.target === modalOverlay) {
             closeModal();
         }
     });
 
-    // Close on Escape key
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && modalOverlay.style.display === 'flex') {
             closeModal();
         }
     });
 
-    // Month Selector change
     if (monthSelect) {
         monthSelect.addEventListener('change', function () {
             viewMonth = parseInt(this.value, 10);
@@ -297,7 +389,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Year Selector change
     if (yearSelect) {
         yearSelect.addEventListener('change', function () {
             viewYear = parseInt(this.value, 10);
@@ -305,7 +396,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Previous Month button
     if (prevMonthBtn) {
         prevMonthBtn.addEventListener('click', function () {
             viewMonth--;
@@ -318,7 +408,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Next Month button
     if (nextMonthBtn) {
         nextMonthBtn.addEventListener('click', function () {
             viewMonth++;
@@ -331,7 +420,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Today Quick Action button inside modal
     if (todayBtn) {
         todayBtn.addEventListener('click', function () {
             closeModal();
@@ -339,6 +427,5 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Initialize Year dropdown on page load
     populateYearSelect();
 });

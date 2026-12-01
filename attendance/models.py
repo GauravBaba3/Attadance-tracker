@@ -1,20 +1,33 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
 class AttendanceSettings(models.Model):
     """
-    User settings for weekly off days and leave calculations.
+    Per-user settings for weekly off days and default logout behavior.
     weekly_off_days stores comma-separated weekday integers (0=Monday, 6=Sunday).
     Default is Saturday and Sunday: '5,6'.
     """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='attendance_settings',
+    )
     weekly_off_days = models.CharField(
         max_length=50,
         default='5,6',
-        help_text="Comma-separated weekday integers (0=Mon, 6=Sun)"
+        help_text="Comma-separated weekday integers (0=Mon, 6=Sun)",
     )
-    exclude_leave_from_target = models.BooleanField(
-        default=True,
-        help_text="Whether leave days are excluded from working-hour target calculations"
+    default_logout_enabled = models.BooleanField(
+        default=False,
+        help_text="Whether to prompt to apply a configured default logout time when check-out is missing",
+    )
+    default_logout_time = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="Configured default logout time (08:30 AM - 07:30 PM)",
     )
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -23,7 +36,7 @@ class AttendanceSettings(models.Model):
         verbose_name_plural = "Attendance Settings"
 
     def __str__(self):
-        return f"Settings (Off days: {self.weekly_off_days}, Exclude leave: {self.exclude_leave_from_target})"
+        return f"Settings ({self.user}, Off days: {self.weekly_off_days})"
 
     def get_weekly_off_set(self):
         if not self.weekly_off_days:
@@ -36,19 +49,28 @@ class AttendanceSettings(models.Model):
         return result
 
     @classmethod
-    def get_settings(cls):
-        settings, _ = cls.objects.get_or_create(id=1)
-        return settings
+    def get_for_user(cls, user):
+        settings_obj, _ = cls.objects.get_or_create(user=user)
+        return settings_obj
 
 
 class AttendanceRecord(models.Model):
+    LEAVE_STATUSES = ('company_leave', 'paid_leave', 'unpaid_leave')
+
     STATUS_CHOICES = [
         ('present', 'Present'),
-        ('leave', 'Leave'),
+        ('company_leave', 'Company Leave'),
+        ('paid_leave', 'Paid Leave'),
+        ('unpaid_leave', 'Unpaid Leave'),
         ('weekly_off', 'Weekly Off / Holiday'),
     ]
 
-    date = models.DateField(unique=True, db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='attendance_records',
+    )
+    date = models.DateField(db_index=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='present')
     check_in = models.TimeField(null=True, blank=True)
     check_out = models.TimeField(null=True, blank=True)
@@ -61,9 +83,19 @@ class AttendanceRecord(models.Model):
         ordering = ['-date']
         verbose_name = "Attendance Record"
         verbose_name_plural = "Attendance Records"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'date'],
+                name='unique_attendance_record_per_user_date',
+            ),
+        ]
+
+    @property
+    def is_leave(self):
+        return self.status in self.LEAVE_STATUSES
 
     def __str__(self):
-        return f"{self.date}: {self.get_status_display()}"
+        return f"{self.user} - {self.date}: {self.get_status_display()}"
 
 
 class SaturdaySchedule(models.Model):
@@ -72,10 +104,15 @@ class SaturdaySchedule(models.Model):
         ('off', 'Off Saturday'),
     ]
 
-    date = models.DateField(unique=True, db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='saturday_schedules',
+    )
+    date = models.DateField(db_index=True)
     saturday_type = models.CharField(
         max_length=10,
-        choices=SATURDAY_TYPE_CHOICES
+        choices=SATURDAY_TYPE_CHOICES,
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -84,11 +121,16 @@ class SaturdaySchedule(models.Model):
         ordering = ['date']
         verbose_name = "Saturday Schedule"
         verbose_name_plural = "Saturday Schedules"
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'date'],
+                name='unique_saturday_schedule_per_user_date',
+            ),
+        ]
 
     def clean(self):
         super().clean()
         if self.date and self.date.weekday() != 5:
-            from django.core.exceptions import ValidationError
             raise ValidationError({'date': 'Only Saturday dates can be configured in SaturdaySchedule.'})
 
     def save(self, *args, **kwargs):
@@ -96,4 +138,4 @@ class SaturdaySchedule(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.date}: {self.get_saturday_type_display()}"
+        return f"{self.user} - {self.date}: {self.get_saturday_type_display()}"

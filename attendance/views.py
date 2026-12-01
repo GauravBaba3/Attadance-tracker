@@ -1,72 +1,84 @@
 import json
 from datetime import date, datetime, timedelta
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_safe
 
-from .forms import AttendanceEntryForm, AttendanceSettingsForm, SaturdayScheduleForm
+from .forms import AttendanceEntryForm, AttendanceSettingsForm
 from .models import AttendanceRecord, AttendanceSettings, SaturdaySchedule
 from .services import (
     DAILY_TARGET_MINUTES,
-    MAX_DAILY_MINUTES,
-    WINDOW_END,
-    WINDOW_START,
     calculate_daily_summary,
     calculate_monthly_summary,
-    format_duration,
     get_current_date,
     get_current_datetime,
+    get_recent_time_suggestions,
     is_weekly_off_day,
 )
 
 
+@login_required
 def entry_view(request, date_str=None):
     """
-    Primary Page: Daily Attendance Entry.
-    Loads attendance for selected date (defaults to today in Asia/Kolkata),
-    handles navigation (prev/next/picker), form submission, and summary display.
+    Primary Page: Daily Attendance Entry (strictly scoped to request.user).
+    Loads attendance for selected date, handles navigation, independent check-in/out saving,
+    Default Logout confirmation validation, and historical suggestions.
     """
-    settings = AttendanceSettings.get_settings()
-    today = get_current_date()
+    settings = AttendanceSettings.get_for_user(request.user)
+    now_dt = get_current_datetime()
+    today = now_dt.date()
 
-    # Parse target date
+    raw_date_str = date_str or request.GET.get('date')
     target_date = today
-    if not date_str and request.GET.get('date'):
-        date_str = request.GET.get('date')
+    invalid_date_error = None
 
-    if date_str:
+    if raw_date_str:
         try:
-            target_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+            target_date = datetime.strptime(raw_date_str, "%Y-%m-%d").date()
         except ValueError:
+            invalid_date_error = f"Invalid date '{raw_date_str}'. Please select a valid YYYY-MM-DD date."
             target_date = today
 
     prev_date = target_date - timedelta(days=1)
     next_date = target_date + timedelta(days=1)
 
-    record = AttendanceRecord.objects.filter(date=target_date).first()
+    record = AttendanceRecord.objects.filter(user=request.user, date=target_date).first()
 
-    # Saturday schedule lookup
     saturday_schedule = None
     if target_date.weekday() == 5:
-        saturday_schedule = SaturdaySchedule.objects.filter(date=target_date).first()
+        saturday_schedule = SaturdaySchedule.objects.filter(user=request.user, date=target_date).first()
 
     if request.method == "POST":
-        form = AttendanceEntryForm(request.POST, instance=record, target_date=target_date)
+        if invalid_date_error:
+            messages.error(request, invalid_date_error)
+            return redirect('entry')
+
+        apply_default_logout = (request.POST.get('apply_default_logout') == '1')
+        form = AttendanceEntryForm(
+            request.POST,
+            instance=record,
+            target_date=target_date,
+            user=request.user,
+            settings=settings,
+            apply_default_logout=apply_default_logout,
+        )
         if form.is_valid():
-            record = form.save(commit=False)
-            record.date = target_date
-            record.save()
+            saved_record = form.save(commit=False)
+            saved_record.user = request.user
+            saved_record.date = target_date
+            saved_record.save()
             messages.success(
                 request,
-                f"Attendance for {target_date.strftime('%A, %d %B %Y')} saved successfully!"
+                f"Attendance for {target_date.strftime('%A, %d %B %Y')} saved successfully!",
             )
             return redirect(reverse('entry_date', kwargs={'date_str': target_date.strftime('%Y-%m-%d')}))
     else:
         if record:
-            form = AttendanceEntryForm(instance=record, target_date=target_date)
+            form = AttendanceEntryForm(instance=record, target_date=target_date, user=request.user, settings=settings)
         else:
             if target_date.weekday() == 5:
                 if saturday_schedule and saturday_schedule.saturday_type == 'working':
@@ -77,12 +89,27 @@ def entry_view(request, date_str=None):
                     initial_status = 'present'
             else:
                 initial_status = 'weekly_off' if is_weekly_off_day(target_date, settings) else 'present'
-            form = AttendanceEntryForm(initial={'status': initial_status}, target_date=target_date)
+            form = AttendanceEntryForm(
+                initial={'status': initial_status},
+                target_date=target_date,
+                user=request.user,
+                settings=settings,
+            )
 
-    daily_summary = calculate_daily_summary(target_date, record, settings, saturday_schedule=saturday_schedule)
+    daily_summary = calculate_daily_summary(
+        target_date,
+        record,
+        settings,
+        current_dt=now_dt,
+        saturday_schedule=saturday_schedule,
+    )
 
-    all_recorded_dates = list(AttendanceRecord.objects.values_list('date', flat=True))
+    all_recorded_dates = list(
+        AttendanceRecord.objects.filter(user=request.user).values_list('date', flat=True)
+    )
     recorded_dates_json = json.dumps([d.strftime('%Y-%m-%d') for d in all_recorded_dates])
+
+    suggestions = get_recent_time_suggestions(request.user, target_date, limit=5)
 
     context = {
         'page_title': 'Daily Attendance Entry',
@@ -90,6 +117,7 @@ def entry_view(request, date_str=None):
         'target_date_iso': target_date.strftime('%Y-%m-%d'),
         'target_date_display': target_date.strftime('%A, %d %B %Y'),
         'today_iso': today.strftime('%Y-%m-%d'),
+        'now_time_iso': now_dt.strftime('%H:%M'),
         'prev_date_iso': prev_date.strftime('%Y-%m-%d'),
         'next_date_iso': next_date.strftime('%Y-%m-%d'),
         'is_today': (target_date == today),
@@ -97,25 +125,32 @@ def entry_view(request, date_str=None):
         'is_saturday': (target_date.weekday() == 5),
         'saturday_schedule': saturday_schedule,
         'recorded_dates_json': recorded_dates_json,
+        'invalid_date_error': invalid_date_error,
+        'default_logout_enabled': settings.default_logout_enabled and settings.default_logout_time is not None,
+        'default_logout_time_iso': settings.default_logout_time.strftime('%H:%M') if settings.default_logout_time else '',
+        'default_logout_time_display': settings.default_logout_time.strftime('%I:%M %p') if settings.default_logout_time else '',
+        'recent_check_in_suggestions': suggestions['check_in'],
+        'recent_check_out_suggestions': suggestions['check_out'],
         'form': form,
         'record': record,
         'daily_summary': daily_summary,
     }
-    return render(request, 'attendance/entry.html', context)
+    status_code = 400 if invalid_date_error else 200
+    return render(request, 'attendance/entry.html', context, status=status_code)
 
 
+@login_required
 def saturday_schedule_view(request):
     """
-    Saves or updates Saturday classification directly from the monthly calendar.
-    Accepts date and saturday_type ('working' or 'off').
-    Supports both AJAX and standard POST.
+    Saves or updates user-specific Saturday classification directly from the monthly calendar.
     """
     if request.method == "POST":
         date_str = request.POST.get('date')
         saturday_type = request.POST.get('saturday_type')
+        is_ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json'
 
         if not date_str or not saturday_type:
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
+            if is_ajax:
                 return JsonResponse({'success': False, 'error': 'Date and Saturday type are required.'}, status=400)
             messages.error(request, 'Date and Saturday type are required.')
             return redirect('analytics')
@@ -123,32 +158,33 @@ def saturday_schedule_view(request):
         try:
             target_date = datetime.strptime(date_str, "%Y-%m-%d").date()
         except ValueError:
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
+            if is_ajax:
                 return JsonResponse({'success': False, 'error': 'Invalid date format.'}, status=400)
             messages.error(request, 'Invalid date format.')
             return redirect('analytics')
 
         if target_date.weekday() != 5:
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
+            if is_ajax:
                 return JsonResponse({'success': False, 'error': 'Only Saturday dates can be scheduled.'}, status=400)
             messages.error(request, 'Only Saturday dates can be scheduled.')
             return redirect('analytics')
 
         if saturday_type not in ('working', 'off'):
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
+            if is_ajax:
                 return JsonResponse({'success': False, 'error': 'Invalid Saturday classification type.'}, status=400)
             messages.error(request, 'Invalid Saturday classification type.')
             return redirect('analytics')
 
-        schedule, _ = SaturdaySchedule.objects.update_or_create(
+        SaturdaySchedule.objects.update_or_create(
+            user=request.user,
             date=target_date,
-            defaults={'saturday_type': saturday_type}
+            defaults={'saturday_type': saturday_type},
         )
 
         type_label = "Working Saturday" if saturday_type == 'working' else "Off Saturday"
         msg = f"{target_date.strftime('%d %B %Y')} successfully set to {type_label}."
 
-        if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
+        if is_ajax:
             return JsonResponse({
                 'success': True,
                 'message': msg,
@@ -163,15 +199,14 @@ def saturday_schedule_view(request):
     return redirect('analytics')
 
 
+@login_required
 def analytics_view(request):
     """
-    Analytics Page: Provides month & year selector, overview cards, Chart.js graphs,
-    weekly breakdown, monthly calendar grid, attendance history table, and leave tracking.
+    Analytics Page: User-scoped month & year overview, charts, calendar, and leave summary.
     """
-    settings = AttendanceSettings.get_settings()
+    settings = AttendanceSettings.get_for_user(request.user)
     today = get_current_date()
 
-    # Read selected month & year from query params, default to current month
     try:
         selected_year = int(request.GET.get('year', today.year))
     except (TypeError, ValueError):
@@ -182,13 +217,11 @@ def analytics_view(request):
     except (TypeError, ValueError):
         selected_month = today.month
 
-    # Bound month between 1 and 12
     if selected_month < 1 or selected_month > 12:
         selected_month = today.month
 
-    monthly_data = calculate_monthly_summary(selected_year, selected_month, settings)
+    monthly_data = calculate_monthly_summary(selected_year, selected_month, request.user, settings)
 
-    # Prepare month & year dropdown options
     months_list = [
         {'number': m, 'name': date(2000, m, 1).strftime('%B')}
         for m in range(1, 13)
@@ -216,12 +249,13 @@ def analytics_view(request):
     return render(request, 'attendance/analytics.html', context)
 
 
+@login_required
 def settings_view(request):
     """
-    Settings Page: Weekly off selection, leave policy configuration,
+    Settings Page: Per-user weekly off selection, Default Logout configuration,
     and read-only attendance rules.
     """
-    settings = AttendanceSettings.get_settings()
+    settings = AttendanceSettings.get_for_user(request.user)
 
     if request.method == "POST":
         form = AttendanceSettingsForm(request.POST, instance=settings)
@@ -238,6 +272,7 @@ def settings_view(request):
         {'label': 'Attendance Window Ends', 'value': '07:30 PM'},
         {'label': 'Maximum Countable Hours Per Day', 'value': '11h 00m (660 minutes)'},
         {'label': 'Timezone', 'value': 'Asia/Kolkata'},
+        {'label': 'Leave Policy', 'value': 'All leave types are excluded from attendance targets, averages and monthly balance.'},
         {'label': 'Saturday Policy', 'value': 'Managed per-date directly from Monthly Calendar'},
     ]
 
@@ -249,11 +284,6 @@ def settings_view(request):
     return render(request, 'attendance/settings.html', context)
 
 
-
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_safe
-
 @csrf_exempt
 @require_safe
 def health(request):
@@ -263,7 +293,5 @@ def health(request):
     """
     return JsonResponse({
         "status": "ok",
-        "message": "Application is running successfully."
+        "message": "Application is running successfully.",
     })
-
-

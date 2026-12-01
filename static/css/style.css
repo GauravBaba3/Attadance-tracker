@@ -2686,3 +2686,169 @@ body {
     }
 }
 
+
+/* ==========================================================================
+   Multi-User Auth, Default Logout, Suggestions & Missing-Time Additions
+   ========================================================================== */
+
+.nav-logout-form {
+    display: inline-flex;
+    margin: 0;
+}
+
+.nav-logout-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.auth-page {
+    display: flex;
+    justify-content: center;
+    padding: 20px 0;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 440px;
+}
+
+.auth-actions .btn-save {
+    width: 100%;
+}
+
+.auth-footer-link {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-color);
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.auth-footer-link a {
+    color: var(--primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.auth-footer-link a:hover {
+    text-decoration: underline;
+}
+
+.default-logout-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.default-logout-time-group {
+    margin-bottom: 0;
+    max-width: 240px;
+}
+
+.default-logout-highlight {
+    color: var(--primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.modal-footer-actions {
+    gap: 10px;
+}
+
+.time-suggestions-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.time-suggestions-label {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.time-suggestion-chip {
+    background-color: var(--bg-page);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 4px 9px;
+    font-size: 0.775rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.time-suggestion-chip:hover,
+.time-suggestion-chip:focus-visible {
+    background-color: var(--primary-light);
+    border-color: var(--primary);
+    color: var(--primary);
+    outline: none;
+}
+
+.missing-time-banner,
+.missing-time-callout {
+    border-left: 4px solid var(--red);
+}
+
+.missing-time-callout {
+    margin-top: 16px;
+    margin-bottom: 0;
+}
+
+.missing-inline-msg {
+    font-size: 0.75rem;
+    margin-top: 3px;
+}
+
+.leave-breakdown-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+@media (max-width: 767px) {
+    .nav-container {
+        height: auto;
+        min-height: 52px;
+        padding: 8px 12px;
+        flex-wrap: wrap;
+    }
+
+    .nav-links {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .nav-link {
+        padding: 5px 8px;
+        font-size: 0.75rem;
+        min-height: 32px;
+    }
+
+    .auth-card .card-header {
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    .default-logout-time-group {
+        max-width: 100%;
+    }
+
+    .time-suggestion-chip {
+        min-height: 34px;
+        padding: 6px 10px;
+    }
+
+    .modal-footer-actions {
+        gap: 8px;
+    }
+}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block content %}
 <div class="page-analytics">
@@ -48,7 +49,7 @@
             </div>
             <div class="card-main-val">{{ monthly.total_actual_worked_formatted }}</div>
             <div class="card-sub-info">
-                {{ monthly.elapsed_eligible_days }} of {{ monthly.total_eligible_days }} eligible workdays elapsed
+                {{ monthly.total_eligible_days }} completed eligible workday{{ monthly.total_eligible_days|pluralize }}
             </div>
         </div>
 
@@ -155,6 +156,15 @@
     {% elif monthly.exceeds_max_window %}
         <div class="alert alert-error max-window-warning">
             ⚠️ <strong>Warning:</strong> The required average of {{ monthly.remaining_daily_avg_formatted }} per day exceeds the maximum possible 11-hour working window (08:30 AM &ndash; 07:30 PM). The full monthly target cannot be achieved within remaining days under standard attendance rules.
+        </div>
+    {% endif %}
+
+    {% if monthly.incomplete_records %}
+        <div class="alert alert-error missing-time-banner" role="alert">
+            <strong>Incomplete Attendance ({{ monthly.incomplete_records|length }}):</strong>
+            {% for inc in monthly.incomplete_records %}
+                <span class="incomplete-item">{{ inc.date|date:"d M" }} &ndash; {{ inc.status_label }} ({{ inc.message }})</span>{% if not forloop.last %} | {% endif %}
+            {% endfor %}
         </div>
     {% endif %}
 
@@ -507,6 +517,9 @@
                                 <span class="status-text-{{ d.badge_type }}">
                                     {{ d.status_label }}
                                 </span>
+                                {% if d.missing_time_message %}
+                                    <div class="field-error missing-inline-msg">{{ d.missing_time_message }}</div>
+                                {% endif %}
                             </td>
                             <td>
                                 {% if d.badge_type in 'leave,weekly_off' %}
@@ -599,6 +612,9 @@
                     <div class="mobile-card-footer">
                         <span class="footer-meta">
                             Target: {% if d.required_minutes > 0 %}09h 15m{% else %}00h 00m{% endif %} &bull; {{ d.status_label }}
+                            {% if d.missing_time_message %}
+                                <span class="field-error missing-inline-msg">{{ d.missing_time_message }}</span>
+                            {% endif %}
                         </span>
                         <a href="{% url 'entry_date' d.date|date:'Y-m-d' %}" class="btn btn-sm btn-outline mobile-edit-btn">
                             {% if d.record %}Edit{% else %}Enter{% endif %} &rarr;
@@ -622,6 +638,11 @@
                 <div class="leave-metric">
                     <span class="leave-count text-blue">{{ monthly.total_leave_days }}</span>
                     <span class="leave-desc">Total Leave Days Taken</span>
+                    <div class="leave-breakdown-pills">
+                        <span class="sat-badge-pill">Company Leave: <strong>{{ monthly.leave_counts_by_type.company_leave }}</strong></span>
+                        <span class="sat-badge-pill">Paid Leave: <strong>{{ monthly.leave_counts_by_type.paid_leave }}</strong></span>
+                        <span class="sat-badge-pill">Unpaid Leave: <strong>{{ monthly.leave_counts_by_type.unpaid_leave }}</strong></span>
+                    </div>
                 </div>
                 <div class="leave-metric">
                     <span class="leave-count text-grey">{{ monthly.total_weekly_off_days }}</span>
@@ -635,7 +656,8 @@
                     <ul class="leave-items-list">
                         {% for lv in monthly.leave_records %}
                             <li class="leave-item">
-                                <span class="leave-date">{{ lv.date|date:"D, d M Y" }}:</span>
+                                <span class="leave-date">{{ lv.date|date:"D, d M Y" }}</span>
+                                <span class="badge badge-leave">{{ lv.label }}</span>
                                 <span class="leave-reason">{{ lv.reason }}</span>
                             </li>
                         {% endfor %}
@@ -693,5 +715,5 @@
 {% block extra_js %}
 <!-- Chart.js 4 CDN with graceful handling -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/js/analytics.js"></script>
+<script src="{% static 'js/analytics.js' %}"></script>
 {% endblock %}

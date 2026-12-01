@@ -10,7 +10,7 @@
                 <!-- <span class="header-sub">Configure your company's schedule and calculation policies</span> -->
             </div>
 
-            <form method="post" action="{% url 'settings' %}" class="settings-form">
+            <form method="post" action="{% url 'settings' %}" class="settings-form" novalidate>
                 {% csrf_token %}
 
                 {% if form.non_field_errors %}
@@ -24,15 +24,6 @@
                     <label class="settings-section-title">
                         1. Weekly Off Days
                     </label>
-                    <!-- <p class="settings-section-desc">
-                        Select which days of the week are designated non-working days in your company. These days are excluded from required working-hour targets.
-                    </p> -->
-                    <!-- <div class="info-callout settings-saturday-note">
-                        <div class="callout-icon">📌</div>
-                        <div class="callout-text">
-                            <strong>Saturday Policy:</strong> Saturday schedules are managed directly from the monthly calendar on the Analytics page. Individual date-based classifications override any global weekly off setting.
-                        </div>
-                    </div> -->
                     <div class="weekday-checkbox-grid">
                         {% for choice in form.weekly_off_days %}
                             <label class="checkbox-pill">
@@ -46,27 +37,44 @@
                     {% endif %}
                 </div>
 
-                <!-- Section 2: Leave Calculation Policy -->
+                <!-- Section 2: Leave Calculation Policy (Read-Only) -->
                 <div class="settings-section">
                     <label class="settings-section-title">
-                        2. Leave Calculation Policy
+                        2. Leave Policy
                     </label>
-                    <!-- <p class="settings-section-desc">
-                        Choose whether approved leave days should reduce your monthly target denominator or remain as expected hours.
-                    </p> -->
-                    <div class="radio-options-list">
-                        {% for radio in form.leave_policy %}
-                            <label class="radio-card">
-                                {{ radio.tag }}
-                                <div class="radio-content">
-                                    <span class="radio-title">{{ radio.choice_label }}</span>
-                                </div>
-                            </label>
-                        {% endfor %}
+                    <div class="info-callout">
+                        <div class="callout-icon">📌</div>
+                        <div class="callout-text">
+                            All leave types are excluded from attendance targets, averages and monthly balance.
+                        </div>
                     </div>
-                    {% if form.leave_policy.errors %}
-                        <div class="field-error">{{ form.leave_policy.errors.0 }}</div>
-                    {% endif %}
+                </div>
+
+                <!-- Section 3: Default Logout Settings -->
+                <div class="settings-section">
+                    <label class="settings-section-title">
+                        3. Default Logout Settings
+                    </label>
+                    <div class="default-logout-controls">
+                        <label class="checkbox-pill default-logout-toggle" for="{{ form.default_logout_enabled.id_for_label }}">
+                            {{ form.default_logout_enabled }}
+                            <span class="pill-label">{{ form.default_logout_enabled.label }}</span>
+                        </label>
+                        {% if form.default_logout_enabled.errors %}
+                            <div class="field-error">{{ form.default_logout_enabled.errors.0 }}</div>
+                        {% endif %}
+
+                        <div class="form-group default-logout-time-group">
+                            <label for="{{ form.default_logout_time.id_for_label }}" class="form-label">
+                                {{ form.default_logout_time.label }}
+                            </label>
+                            {{ form.default_logout_time }}
+                            <small class="form-hint">Allowed range: 08:30 AM to 07:30 PM.</small>
+                            {% if form.default_logout_time.errors %}
+                                <div class="field-error">{{ form.default_logout_time.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
                 </div>
 
                 <div class="form-actions">
@@ -85,10 +93,6 @@
             </div>
 
             <div class="rules-body">
-                <!-- <p class="rules-intro">
-                    These core rules govern all working hour, daily target, and average calculations in accordance with your company's policy:
-                </p> -->
-
                 <div class="rules-list">
                     {% for rule in read_only_rules %}
                         <div class="rule-item">
@@ -97,20 +101,6 @@
                         </div>
                     {% endfor %}
                 </div>
-
-                <!-- <div class="info-callout rules-note">
-                    <div class="callout-icon">📌</div>
-                    <div class="callout-text">
-                        <strong>Window Clipping Rule:</strong> Check-ins earlier than 08:30 AM are clipped to 08:30 AM. Check-outs later than 07:30 PM are clipped to 07:30 PM. Work completed outside this 11-hour window is not counted.
-                    </div>
-                </div> -->
-
-                <!-- <div class="info-callout rules-note">
-                    <div class="callout-icon">💡</div>
-                    <div class="callout-text">
-                        <strong>Deficit Compensation:</strong> Deficits from one day or week can be compensated by working extra hours on another day within the same calendar month.
-                    </div>
-                </div> -->
             </div>
         </div>
     </div>

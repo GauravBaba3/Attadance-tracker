@@ -1,6 +1,14 @@
+from datetime import datetime
 from django import forms
+
 from .models import AttendanceRecord, AttendanceSettings, SaturdaySchedule
-from .services import get_current_date, get_current_datetime
+from .services import (
+    TIMEZONE_KOLKATA,
+    WINDOW_END,
+    WINDOW_START,
+    get_current_date,
+    get_current_datetime,
+)
 
 WEEKDAY_CHOICES = [
     ('0', 'Monday'),
@@ -25,19 +33,22 @@ class AttendanceEntryForm(forms.ModelForm):
                 'class': 'form-control',
                 'rows': 3,
                 'placeholder': 'e.g. Sick leave, Personal work, Family emergency...',
-                'id': 'id_leave_reason'
+                'id': 'id_leave_reason',
             }),
             'notes': forms.Textarea(attrs={
                 'class': 'form-control',
                 'rows': 2,
-                'placeholder': 'Optional notes about today...',
-                'id': 'id_notes'
+                'placeholder': 'Optional notes about this day...',
+                'id': 'id_notes',
             }),
         }
 
-    def __init__(self, *args, target_date=None, **kwargs):
+    def __init__(self, *args, target_date=None, user=None, settings=None, apply_default_logout=False, **kwargs):
         super().__init__(*args, **kwargs)
-        self.target_date = target_date or get_current_date()
+        self.target_date = target_date if target_date is not None else get_current_date()
+        self.user = user
+        self.settings = settings
+        self.apply_default_logout = bool(apply_default_logout)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -45,40 +56,65 @@ class AttendanceEntryForm(forms.ModelForm):
         check_in = cleaned_data.get('check_in')
         check_out = cleaned_data.get('check_out')
         leave_reason = cleaned_data.get('leave_reason')
-        today = get_current_date()
-        now_time = get_current_datetime().time()
 
-        # Reject attendance for future dates
+        now_dt = get_current_datetime()
+        today = now_dt.date()
+
+        # Block attendance entry for future calendar dates
         if self.target_date > today:
             if status == 'present' or check_in or check_out:
                 self.add_error(None, 'Attendance cannot be recorded for a future date.')
                 return cleaned_data
 
         if status == 'present':
-            if not check_in:
-                self.add_error('check_in', 'Check-in time is required when marked Present.')
-            elif self.target_date == today and check_in > now_time:
-                self.add_error('check_in', 'Check-in time cannot be in the future for today\'s date.')
+            # Apply confirmed Default Logout from database only when eligible
+            if (
+                self.apply_default_logout
+                and check_in is not None
+                and check_out is None
+                and self.settings is not None
+                and self.settings.default_logout_enabled
+                and self.settings.default_logout_time is not None
+            ):
+                default_time = self.settings.default_logout_time
+                if self.target_date < today or (self.target_date == today and now_dt.time() >= default_time):
+                    if default_time < WINDOW_START or default_time > WINDOW_END:
+                        self.add_error(
+                            'check_out',
+                            'Configured Default Logout Time is outside the 08:30 AM - 07:30 PM attendance window.',
+                        )
+                    else:
+                        check_out = default_time
+                        cleaned_data['check_out'] = check_out
 
-            # For past dates, check-out is required to complete attendance
-            if self.target_date < today and not check_out:
-                self.add_error('check_out', 'Check-out time is required for past attendance dates.')
+            # Require at least one of check_in or check_out
+            if check_in is None and check_out is None:
+                self.add_error(None, 'Please enter at least a Check-in time or a Check-out time.')
+                return cleaned_data
 
-            if check_in and check_out:
+            # Future-timestamp checks apply ONLY to today using timezone-aware datetime
+            if self.target_date == today:
+                if check_in is not None:
+                    check_in_dt = datetime.combine(self.target_date, check_in, tzinfo=TIMEZONE_KOLKATA)
+                    if check_in_dt > now_dt:
+                        self.add_error('check_in', "Check-in time cannot be in the future for today's date.")
+                if check_out is not None:
+                    check_out_dt = datetime.combine(self.target_date, check_out, tzinfo=TIMEZONE_KOLKATA)
+                    if check_out_dt > now_dt:
+                        self.add_error('check_out', "Check-out time cannot be in the future for today's date.")
+
+            # Chronological check only when both values are present
+            if check_in is not None and check_out is not None:
                 if check_out <= check_in:
                     self.add_error('check_out', 'Check-out time must be later than Check-in time.')
-                elif self.target_date == today and check_out > now_time:
-                    self.add_error('check_out', 'Check-out time cannot be in the future for today\'s date. Leave check-out blank while attendance is in progress.')
 
-        elif status == 'leave':
-            # Clear check-in/out for leave
+        elif status in AttendanceRecord.LEAVE_STATUSES:
             cleaned_data['check_in'] = None
             cleaned_data['check_out'] = None
             if not leave_reason or not leave_reason.strip():
                 self.add_error('leave_reason', 'Please provide a reason for taking leave.')
 
         elif status == 'weekly_off':
-            # Clear check-in/out for weekly off
             cleaned_data['check_in'] = None
             cleaned_data['check_out'] = None
 
@@ -102,27 +138,55 @@ class AttendanceSettingsForm(forms.Form):
         choices=WEEKDAY_CHOICES,
         widget=forms.CheckboxSelectMultiple(attrs={'class': 'form-check-input'}),
         required=False,
-        label="Weekly Off Days"
+        label="Weekly Off Days",
     )
-    leave_policy = forms.ChoiceField(
-        choices=[
-            ('exclude', 'Exclude leave days from working-hour target (Recommended)'),
-            ('include', 'Include leave days in working-hour target'),
-        ],
-        widget=forms.RadioSelect(attrs={'class': 'form-check-input'}),
-        label="Leave Calculation Policy"
+    default_logout_enabled = forms.BooleanField(
+        required=False,
+        label="Enable Default Logout",
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input', 'id': 'id_default_logout_enabled'}),
+    )
+    default_logout_time = forms.TimeField(
+        required=False,
+        label="Default Logout Time",
+        widget=forms.TimeInput(attrs={
+            'class': 'form-control',
+            'type': 'time',
+            'id': 'id_default_logout_time',
+            'min': '08:30',
+            'max': '19:30',
+        }),
     )
 
     def __init__(self, *args, instance=None, **kwargs):
         super().__init__(*args, **kwargs)
         if instance:
-            initial_off = [str(x) for x in instance.get_weekly_off_set()]
-            self.fields['weekly_off_days'].initial = initial_off
-            self.fields['leave_policy'].initial = 'exclude' if instance.exclude_leave_from_target else 'include'
+            self.fields['weekly_off_days'].initial = [str(x) for x in instance.get_weekly_off_set()]
+            self.fields['default_logout_enabled'].initial = instance.default_logout_enabled
+            self.fields['default_logout_time'].initial = instance.default_logout_time
+
+    def clean(self):
+        cleaned_data = super().clean()
+        enabled = cleaned_data.get('default_logout_enabled')
+        logout_time = cleaned_data.get('default_logout_time')
+
+        if enabled and logout_time is None:
+            self.add_error(
+                'default_logout_time',
+                'Please configure a Default Logout Time between 08:30 AM and 07:30 PM when Default Logout is enabled.',
+            )
+
+        if logout_time is not None and (logout_time < WINDOW_START or logout_time > WINDOW_END):
+            self.add_error(
+                'default_logout_time',
+                'Default Logout Time must be within the attendance window (08:30 AM to 07:30 PM).',
+            )
+
+        return cleaned_data
 
     def save(self, instance):
         selected_days = self.cleaned_data.get('weekly_off_days', [])
         instance.weekly_off_days = ','.join(sorted(selected_days))
-        instance.exclude_leave_from_target = (self.cleaned_data.get('leave_policy') == 'exclude')
+        instance.default_logout_enabled = bool(self.cleaned_data.get('default_logout_enabled'))
+        instance.default_logout_time = self.cleaned_data.get('default_logout_time')
         instance.save()
         return instance

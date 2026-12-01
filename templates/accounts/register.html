@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="auth-page">
+    <div class="card auth-card">
+        <div class="card-header">
+            <h2>Create Account</h2>
+            <span class="header-sub">Start your personal attendance tracker</span>
+        </div>
+
+        <form method="post" action="{% url 'register' %}" class="auth-form" novalidate>
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+                <div class="alert alert-error">
+                    {{ form.non_field_errors }}
+                </div>
+            {% endif %}
+
+            <div class="form-group">
+                <label for="{{ form.full_name.id_for_label }}" class="form-label">{{ form.full_name.label }} <span class="required">*</span></label>
+                {{ form.full_name }}
+                {% if form.full_name.errors %}
+                    <div class="field-error">{{ form.full_name.errors.0 }}</div>
+                {% endif %}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.email.id_for_label }}" class="form-label">{{ form.email.label }} <span class="required">*</span></label>
+                {{ form.email }}
+                {% if form.email.errors %}
+                    <div class="field-error">{{ form.email.errors.0 }}</div>
+                {% endif %}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.password1.id_for_label }}" class="form-label">{{ form.password1.label }} <span class="required">*</span></label>
+                {{ form.password1 }}
+                {% if form.password1.errors %}
+                    <div class="field-error">{{ form.password1.errors.0 }}</div>
+                {% endif %}
+            </div>
+
+            <div class="form-group">
+                <label for="{{ form.password2.id_for_label }}" class="form-label">{{ form.password2.label }} <span class="required">*</span></label>
+                {{ form.password2 }}
+                {% if form.password2.errors %}
+                    <div class="field-error">{{ form.password2.errors.0 }}</div>
+                {% endif %}
+            </div>
+
+            <div class="form-actions auth-actions">
+                <button type="submit" class="btn btn-primary btn-save">Create Account</button>
+            </div>
+        </form>
+
+        <div class="auth-footer-link">
+            Already have an account? <a href="{% url 'login' %}">Sign in</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

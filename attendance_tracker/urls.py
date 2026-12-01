@@ -21,5 +21,6 @@ from attendance.views import health
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('health/', health, name='health'),
+    path('accounts/', include('accounts.urls')),
     path('', include('attendance.urls')),
 ]

@@ -1,8 +1,12 @@
 __pycache__/
 *.py[cod]
+*.pyc
 *$py.class
+db.sqlite3
 *.sqlite3
 .venv/
 venv/
 .env
-graphify-out/cache/
+staticfiles/
+graphify-out/
+.agents/skills/frontend-design/

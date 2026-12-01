@@ -1,7 +1,14 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block content %}
 <div class="page-entry">
+    {% if invalid_date_error %}
+        <div class="alert alert-error">
+            {{ invalid_date_error }}
+        </div>
+    {% endif %}
+
     <!-- Date Navigation Section -->
     <div class="card date-nav-card">
         <div class="date-nav-container">
@@ -53,6 +60,12 @@
         </div>
     {% endif %}
 
+    {% if daily_summary.missing_time_type %}
+        <div class="alert alert-error missing-time-banner" role="alert">
+            <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
+        </div>
+    {% endif %}
+
     <div class="grid grid-2col entry-grid">
         <!-- Attendance Entry Form Card -->
         <div class="card form-card">
@@ -69,8 +82,9 @@
                 </div>
             {% endif %}
 
-            <form method="post" action="{% url 'entry_date' target_date_iso %}" class="attendance-form" novalidate>
+            <form method="post" action="{% url 'entry_date' target_date_iso %}" class="attendance-form" id="attendanceEntryForm" novalidate>
                 {% csrf_token %}
+                <input type="hidden" name="apply_default_logout" id="id_apply_default_logout" value="0">
 
                 {% if form.non_field_errors %}
                     <div class="alert alert-error">
@@ -92,9 +106,22 @@
                     <div class="grid grid-2col time-inputs">
                         <div class="form-group">
                             <label for="id_check_in" class="form-label">
-                                Check-in Time <span class="required">*</span>
+                                Check-in Time
                             </label>
                             {{ form.check_in }}
+                            {% if recent_check_in_suggestions %}
+                                <div class="time-suggestions-wrap" data-for="id_check_in">
+                                    <span class="time-suggestions-label">Recent:</span>
+                                    {% for item in recent_check_in_suggestions %}
+                                        <button type="button"
+                                                class="time-suggestion-chip"
+                                                data-target-input="id_check_in"
+                                                data-time="{{ item.value }}">
+                                            {{ item.label }}
+                                        </button>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
                             <small class="form-hint">Working window starts at 08:30 AM</small>
                             {% if form.check_in.errors %}
                                 <div class="field-error">{{ form.check_in.errors.0 }}</div>
@@ -104,15 +131,23 @@
                         <div class="form-group">
                             <label for="id_check_out" class="form-label">
                                 Check-out Time
-                                {% if not is_today %}<span class="required">*</span>{% endif %}
                             </label>
                             {{ form.check_out }}
+                            {% if recent_check_out_suggestions %}
+                                <div class="time-suggestions-wrap" data-for="id_check_out">
+                                    <span class="time-suggestions-label">Recent:</span>
+                                    {% for item in recent_check_out_suggestions %}
+                                        <button type="button"
+                                                class="time-suggestion-chip"
+                                                data-target-input="id_check_out"
+                                                data-time="{{ item.value }}">
+                                            {{ item.label }}
+                                        </button>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
                             <small class="form-hint">
-                                {% if is_today %}
-                                    Optional for today (tracks in progress)
-                                {% else %}
-                                    Window closes at 07:30 PM
-                                {% endif %}
+                                Working window closes at 07:30 PM (can be entered independently)
                             </small>
                             {% if form.check_out.errors %}
                                 <div class="field-error">{{ form.check_out.errors.0 }}</div>
@@ -128,7 +163,7 @@
                             Leave Reason <span class="required">*</span>
                         </label>
                         {{ form.leave_reason }}
-                        <small class="form-hint">e.g. Sick leave, Personal work, Medical appointment, Vacation</small>
+                        <small class="form-hint">e.g. Company holiday, Sick leave, Personal work, Vacation</small>
                         {% if form.leave_reason.errors %}
                             <div class="field-error">{{ form.leave_reason.errors.0 }}</div>
                         {% endif %}
@@ -186,12 +221,7 @@
                     </div>
 
                     <div class="metric-row highlight-metric">
-                        <span class="metric-name">
-                            Completed Hours
-                            {% if daily_summary.is_in_progress %}
-                                <span class="badge-mini badge-progress">Live Estimate</span>
-                            {% endif %}
-                        </span>
+                        <span class="metric-name">Completed Hours</span>
                         <span class="metric-val text-bold">{{ daily_summary.worked_formatted }}</span>
                     </div>
 
@@ -217,12 +247,9 @@
                     </div>
                 </div>
 
-                {% if daily_summary.is_in_progress %}
-                    <div class="info-callout in-progress-callout">
-                        <div class="callout-icon">ℹ️</div>
-                        <div class="callout-text">
-                            <strong>In Progress:</strong> Check-in is saved. Completed hours are calculated dynamically based on current time (capped at 07:30 PM). Add check-out at the end of your workday to finalize.
-                        </div>
+                {% if daily_summary.missing_time_type %}
+                    <div class="alert alert-error missing-time-callout">
+                        <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
                     </div>
                 {% endif %}
 
@@ -237,7 +264,7 @@
                     <div class="info-callout">
                         <div class="callout-icon">📝</div>
                         <div class="callout-text">
-                            Recorded as <strong>Leave</strong>. Reason: <em>{{ daily_summary.leave_reason }}</em>
+                            Recorded as <strong>{{ daily_summary.status_label }}</strong>. Reason: <em>{{ daily_summary.leave_reason }}</em>
                         </div>
                     </div>
                 {% endif %}
@@ -247,6 +274,26 @@
                     <span class="info-label">Calculation Window:</span>
                     <span class="info-value">08:30 AM &ndash; 07:30 PM (Max 11h 00m)</span>
                 </div> -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Default Logout Confirmation Modal -->
+    <div id="defaultLogoutModalOverlay" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="defaultLogoutModalTitle">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="defaultLogoutModalTitle">Confirm Default Logout</h3>
+                <button type="button" id="closeDefaultLogoutBtn" class="btn-close" aria-label="Close confirmation">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-desc">
+                    Checkout time is missing. Would you like to use your configured default logout time:
+                    <strong class="default-logout-highlight">{{ default_logout_time_display }}</strong>?
+                </p>
+            </div>
+            <div class="modal-footer modal-footer-actions">
+                <button type="button" id="cancelDefaultLogoutBtn" class="btn btn-outline">Cancel</button>
+                <button type="button" id="confirmDefaultLogoutBtn" class="btn btn-primary">Confirm and Save</button>
             </div>
         </div>
     </div>
@@ -340,11 +387,14 @@
     <div id="pickerDataContainer"
          data-target-date="{{ target_date_iso }}"
          data-today-date="{{ today_iso }}"
-         data-recorded-dates='{{ recorded_dates_json|safe }}'>
+         data-recorded-dates='{{ recorded_dates_json|safe }}'
+         data-default-logout-enabled="{{ default_logout_enabled|yesno:'true,false' }}"
+         data-default-logout-time="{{ default_logout_time_iso }}"
+         data-default-logout-display="{{ default_logout_time_display }}">
     </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/js/entry.js"></script>
+<script src="{% static 'js/entry.js' %}"></script>
 {% endblock %}
