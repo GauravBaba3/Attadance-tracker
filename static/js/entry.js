@@ -274,6 +274,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
     updateLiveProgressGraph();
 
+    // Dismissible missing-time alert boxes (reappear on page refresh)
+    document.querySelectorAll('.alert-close-btn').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const alertEl = this.closest('.alert-dismissible');
+            if (alertEl) {
+                alertEl.classList.add('is-hidden');
+            }
+        });
+    });
+
     // -------------------------------------------------------------------------
     // 2. Unsaved Form Changes Protection
     // -------------------------------------------------------------------------

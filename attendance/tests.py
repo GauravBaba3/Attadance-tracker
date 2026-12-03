@@ -804,6 +804,7 @@ class ProgressBarAndPropagationTests(TestCase):
         self.assertContains(res_inc, '<span id="progressRedTime" class="progress-graph-time">08:00</span>', html=True)
         self.assertContains(res_inc, '0%')
         self.assertContains(res_inc, 'Checkout Missing')
+        self.assertContains(res_inc, 'alert-close-btn', count=2)
 
         # 3. Partial progress (04:00 out of 08:00 = 50%)
         AttendanceRecord.objects.create(

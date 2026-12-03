@@ -61,8 +61,11 @@
     {% endif %}
 
     {% if daily_summary.missing_time_type %}
-        <div class="alert alert-error missing-time-banner" role="alert">
-            <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
+        <div class="alert alert-error missing-time-banner alert-dismissible" role="alert">
+            <span class="alert-message-text">
+                <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
+            </span>
+            <button type="button" class="alert-close-btn" aria-label="Close message" title="Close">&times;</button>
         </div>
     {% endif %}
 
@@ -128,8 +131,11 @@
                 </div>
 
                 {% if daily_summary.missing_time_type %}
-                    <div class="alert alert-error missing-time-callout">
-                        <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
+                    <div class="alert alert-error missing-time-callout alert-dismissible" role="alert">
+                        <span class="alert-message-text">
+                            <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
+                        </span>
+                        <button type="button" class="alert-close-btn" aria-label="Close message" title="Close">&times;</button>
                     </div>
                 {% endif %}
 

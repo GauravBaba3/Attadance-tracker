@@ -2798,6 +2798,40 @@ body {
     border-left: 4px solid var(--red);
 }
 
+.alert-dismissible {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.alert-message-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.alert-close-btn {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+    opacity: 0.75;
+    flex-shrink: 0;
+    transition: opacity 0.15s;
+}
+
+.alert-close-btn:hover,
+.alert-close-btn:focus-visible {
+    opacity: 1;
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
 .missing-time-callout {
     margin-top: 16px;
     margin-bottom: 0;
