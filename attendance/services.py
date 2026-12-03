@@ -5,13 +5,60 @@ from zoneinfo import ZoneInfo
 from .models import AttendanceRecord, AttendanceSettings, SaturdaySchedule
 
 # Constants
-DAILY_TARGET_MINUTES = 555  # 9 hours 15 minutes
+DAILY_TARGET_MINUTES = 555  # Default 9 hours 15 minutes
 MAX_DAILY_MINUTES = 660     # 11 hours (08:30 AM to 07:30 PM)
 
 WINDOW_START = time(8, 30)  # 08:30 AM
 WINDOW_END = time(19, 30)   # 07:30 PM
 
 TIMEZONE_KOLKATA = ZoneInfo("Asia/Kolkata")
+
+
+def get_user_daily_target_minutes(settings=None):
+    """
+    Returns the user's configured daily working target in minutes (1..660),
+    falling back to DAILY_TARGET_MINUTES (555) only when settings are absent or invalid.
+    """
+    if settings is not None:
+        raw_minutes = getattr(settings, 'daily_working_minutes', None)
+        if raw_minutes is not None and not isinstance(raw_minutes, bool):
+            try:
+                minutes_val = int(raw_minutes)
+            except (TypeError, ValueError):
+                minutes_val = None
+            if minutes_val is not None and 1 <= minutes_val <= MAX_DAILY_MINUTES:
+                return minutes_val
+    return DAILY_TARGET_MINUTES
+
+
+def calculate_expected_checkout(check_in, daily_working_minutes):
+    """
+    Calculates preview-only expected Check-out time as Check-in + configured duration.
+    """
+    if check_in is None or daily_working_minutes is None:
+        return None
+
+    try:
+        minutes_val = int(daily_working_minutes)
+    except (TypeError, ValueError):
+        return None
+
+    if minutes_val < 1:
+        return None
+
+    base_dt = datetime.combine(date(2000, 1, 1), check_in)
+    expected_dt = base_dt + timedelta(minutes=minutes_val)
+    expected_time = expected_dt.time()
+    crosses_midnight = expected_dt.date() > base_dt.date()
+
+    return {
+        'time': expected_time,
+        'time_iso': expected_time.strftime('%H:%M'),
+        'time_display': expected_time.strftime('%I:%M %p'),
+        'crosses_midnight': crosses_midnight,
+        'is_outside_window': False,
+        'warning_message': '',
+    }
 
 LEAVE_STATUS_LABELS = {
     'company_leave': 'Company Leave',
@@ -51,6 +98,16 @@ def format_duration(minutes, show_sign=False):
     return f"{sign_str}{hours:02d}h {mins:02d}m"
 
 
+def format_hhmm(minutes):
+    """Format non-negative integer minutes strictly as 'HH:MM' (e.g. '04:30')."""
+    if minutes is None:
+        return "00:00"
+    abs_mins = max(0, int(minutes))
+    hours = abs_mins // 60
+    mins = abs_mins % 60
+    return f"{hours:02d}:{mins:02d}"
+
+
 def clip_time_to_window(t):
     """Clips a time object to the 08:30 AM - 07:30 PM window."""
     if t < WINDOW_START:
@@ -62,8 +119,9 @@ def clip_time_to_window(t):
 
 def calculate_daily_working_minutes(check_in, check_out):
     """
-    Calculates worked minutes between check_in and check_out clipped to 08:30 AM - 07:30 PM.
-    Returns 0 if either time is missing, check_out <= check_in, or outside window.
+    Calculates worked minutes between check_in and check_out (any time of day),
+    capped at MAX_DAILY_MINUTES (660).
+    Returns 0 if either time is missing or check_out <= check_in.
     """
     if not check_in or not check_out:
         return 0
@@ -71,18 +129,9 @@ def calculate_daily_working_minutes(check_in, check_out):
     if check_out <= check_in:
         return 0
 
-    if check_in >= WINDOW_END or check_out <= WINDOW_START:
-        return 0
-
-    effective_in = clip_time_to_window(check_in)
-    effective_out = clip_time_to_window(check_out)
-
-    if effective_out <= effective_in:
-        return 0
-
     dummy_date = date(2000, 1, 1)
-    dt_in = datetime.combine(dummy_date, effective_in)
-    dt_out = datetime.combine(dummy_date, effective_out)
+    dt_in = datetime.combine(dummy_date, check_in)
+    dt_out = datetime.combine(dummy_date, check_out)
 
     diff_seconds = (dt_out - dt_in).total_seconds()
     minutes = max(0, int(diff_seconds // 60))
@@ -131,6 +180,12 @@ def calculate_daily_summary(target_date, record=None, settings=None, current_dt=
     if current_dt is None:
         current_dt = get_current_datetime()
 
+    if settings is None and record is not None and getattr(record, 'user_id', None):
+        settings = AttendanceSettings.get_for_user(record.user)
+
+    target_minutes = get_user_daily_target_minutes(settings)
+    target_formatted = format_duration(target_minutes)
+
     today = current_dt.date()
     is_today = (target_date == today)
     is_past = (target_date < today)
@@ -164,6 +219,7 @@ def calculate_daily_summary(target_date, record=None, settings=None, current_dt=
     check_out = None
     missing_time_type = None
     missing_time_message = ""
+    is_off_saturday_worked = False
 
     if record:
         check_in = record.check_in
@@ -188,26 +244,36 @@ def calculate_daily_summary(target_date, record=None, settings=None, current_dt=
                     worked_minutes = 0
                     status_label = "Schedule Not Set"
                     badge_type = "not_set"
+                elif is_saturday and saturday_type == 'off':
+                    # Off Saturday completed Present receives Extra Credit with no daily target
+                    worked_minutes = calculate_daily_working_minutes(check_in, check_out)
+                    required_minutes = 0
+                    remaining_minutes = 0
+                    extra_minutes = worked_minutes
+                    is_off_saturday_worked = (worked_minutes > 0)
+                    status_label = "Target Achieved" if worked_minutes > 0 else "Off Saturday"
+                    badge_type = "achieved" if worked_minutes > 0 else "weekly_off"
+                elif is_configured_weekly_off:
+                    # Sunday / configured Weekly Off: non-working day, no target, no Extra Credit
+                    worked_minutes = 0
+                    required_minutes = 0
+                    remaining_minutes = 0
+                    extra_minutes = 0
+                    status_label = "Weekly Off"
+                    badge_type = "weekly_off"
                 else:
                     worked_minutes = calculate_daily_working_minutes(check_in, check_out)
-                    if (is_saturday and saturday_type == 'off') or is_configured_weekly_off:
-                        required_minutes = 0
+                    required_minutes = target_minutes
+                    if worked_minutes >= required_minutes:
                         remaining_minutes = 0
-                        extra_minutes = worked_minutes
-                        status_label = "Target Achieved" if worked_minutes > 0 else ("Off Saturday" if is_saturday else "Weekly Off")
-                        badge_type = "achieved" if worked_minutes > 0 else "weekly_off"
+                        extra_minutes = worked_minutes - required_minutes
+                        status_label = "Target Achieved"
+                        badge_type = "achieved"
                     else:
-                        required_minutes = DAILY_TARGET_MINUTES
-                        if worked_minutes >= required_minutes:
-                            remaining_minutes = 0
-                            extra_minutes = worked_minutes - required_minutes
-                            status_label = "Target Achieved"
-                            badge_type = "achieved"
-                        else:
-                            remaining_minutes = required_minutes - worked_minutes
-                            extra_minutes = 0
-                            status_label = "Below Target"
-                            badge_type = "below"
+                        remaining_minutes = required_minutes - worked_minutes
+                        extra_minutes = 0
+                        status_label = "Below Target"
+                        badge_type = "below"
             elif check_in and not check_out:
                 status_label = "Checkout Missing"
                 badge_type = "missing"
@@ -244,8 +310,67 @@ def calculate_daily_summary(target_date, record=None, settings=None, current_dt=
     progress_pct = 0
     if required_minutes > 0:
         progress_pct = min(100, round((worked_minutes / required_minutes) * 100))
-    elif worked_minutes > 0:
+
+    is_off_saturday = bool(is_saturday and saturday_type == 'off')
+    is_calendar_non_working_day = bool(is_configured_weekly_off or (is_saturday and saturday_type in ('off', 'not_set')))
+
+    # Determine persistent progress graph display state
+    is_non_working_day = bool(
+        (record and record.status in LEAVE_STATUS_LABELS)
+        or (record and record.status == 'weekly_off')
+        or is_calendar_non_working_day
+    )
+
+    if required_minutes > 0:
+        progress_state = 'active'
+        progress_applicable = True
+        progress_show_two_color = True
+        progress_completed_formatted = format_duration(worked_minutes)
+        progress_remaining_formatted = format_duration(remaining_minutes)
+        progress_completed_hhmm = format_hhmm(worked_minutes)
+        progress_remaining_hhmm = format_hhmm(remaining_minutes)
+        progress_pct_display = f"{progress_pct}%"
+    elif is_off_saturday_worked:
+        progress_state = 'off_saturday_worked'
+        progress_applicable = False
+        progress_show_two_color = True
+        progress_completed_formatted = format_duration(worked_minutes)
+        progress_remaining_formatted = 'No Daily Target'
+        progress_completed_hhmm = format_hhmm(worked_minutes)
+        progress_remaining_hhmm = '00:00'
         progress_pct = 100
+        progress_pct_display = 'No Daily Target'
+    elif record and record.status == 'present' and not is_non_working_day:
+        # Incomplete Present on a working day: 00:00 completed, full configured target remaining
+        progress_state = 'incomplete'
+        progress_applicable = True
+        progress_show_two_color = True
+        progress_completed_formatted = '00h 00m'
+        progress_remaining_formatted = target_formatted
+        progress_completed_hhmm = '00:00'
+        progress_remaining_hhmm = format_hhmm(target_minutes)
+        progress_pct_display = '0%'
+    elif record is None and not is_non_working_day and not is_future:
+        # Unrecorded working day (initial state with no Check-in): Green 00:00, Red full target
+        progress_state = 'unrecorded'
+        progress_applicable = True
+        progress_show_two_color = True
+        progress_completed_formatted = '00h 00m'
+        progress_remaining_formatted = target_formatted
+        progress_completed_hhmm = '00:00'
+        progress_remaining_hhmm = format_hhmm(target_minutes)
+        progress_pct_display = '0%'
+    else:
+        progress_state = 'not_applicable'
+        progress_applicable = False
+        progress_show_two_color = False
+        progress_completed_formatted = '00h 00m'
+        progress_remaining_formatted = 'Not Applicable'
+        progress_completed_hhmm = '00:00'
+        progress_remaining_hhmm = '00:00'
+        progress_pct_display = 'Not Applicable'
+
+    progress_remaining_pct = max(0, 100 - progress_pct)
 
     return {
         'date': target_date,
@@ -254,6 +379,9 @@ def calculate_daily_summary(target_date, record=None, settings=None, current_dt=
         'is_past': is_past,
         'is_future': is_future,
         'is_saturday': is_saturday,
+        'is_off_saturday': is_off_saturday,
+        'is_non_working_day': is_non_working_day,
+        'is_calendar_non_working_day': is_calendar_non_working_day,
         'saturday_type': saturday_type,
         'saturday_label': saturday_label,
         'is_in_progress': False,
@@ -271,11 +399,23 @@ def calculate_daily_summary(target_date, record=None, settings=None, current_dt=
         'worked_formatted': format_duration(worked_minutes),
         'required_minutes': required_minutes,
         'required_formatted': format_duration(required_minutes),
+        'configured_target_minutes': target_minutes,
+        'configured_target_formatted': target_formatted,
         'remaining_minutes': remaining_minutes,
         'remaining_formatted': format_duration(remaining_minutes),
         'extra_minutes': extra_minutes,
         'extra_formatted': format_duration(extra_minutes),
+        'is_off_saturday_worked': is_off_saturday_worked,
         'progress_pct': progress_pct,
+        'progress_remaining_pct': progress_remaining_pct,
+        'progress_pct_display': progress_pct_display,
+        'progress_state': progress_state,
+        'progress_applicable': progress_applicable,
+        'progress_show_two_color': progress_show_two_color,
+        'progress_completed_formatted': progress_completed_formatted,
+        'progress_remaining_formatted': progress_remaining_formatted,
+        'progress_completed_hhmm': progress_completed_hhmm,
+        'progress_remaining_hhmm': progress_remaining_hhmm,
     }
 
 
@@ -299,9 +439,10 @@ def is_day_eligible_for_target(d, record, settings, saturday_schedule=None):
 
 def _is_off_day_extra_credit(d, record, settings, saturday_schedule=None):
     """
-    Completed Present attendance on an Off Saturday or configured Weekly Off
-    contributes extra credit to Total Hours Worked and Monthly Balance,
-    while remaining excluded from Eligible Workdays and Weekly/Monthly Averages.
+    Only completed Present attendance on an Off Saturday contributes extra credit
+    to Total Hours Worked and Monthly Balance, while remaining excluded from
+    Eligible Workdays and Weekly/Monthly Averages.
+    Sunday / configured Weekly Off does not receive extra credit.
     """
     if not is_complete_present_record(record):
         return False
@@ -310,7 +451,7 @@ def _is_off_day_extra_credit(d, record, settings, saturday_schedule=None):
         sched = _resolve_saturday_schedule(d, settings, saturday_schedule)
         return bool(sched and sched.saturday_type == 'off')
 
-    return is_weekly_off_day(d, settings, saturday_schedule)
+    return False
 
 
 def get_month_calendar_days(year, month):
@@ -365,8 +506,9 @@ def calculate_weekly_summary(start_date, end_date, records_by_date, settings, cu
         elif _is_off_day_extra_credit(d, record, settings, sat_sched):
             extra_credit_minutes += day_summary['worked_minutes']
 
+    target_minutes = get_user_daily_target_minutes(settings)
     total_worked_minutes = eligible_worked_minutes + extra_credit_minutes
-    required_weekly_minutes = eligible_days_count * DAILY_TARGET_MINUTES
+    required_weekly_minutes = eligible_days_count * target_minutes
 
     if eligible_days_count > 0:
         avg_minutes = int(round(eligible_worked_minutes / eligible_days_count))
@@ -374,7 +516,7 @@ def calculate_weekly_summary(start_date, end_date, records_by_date, settings, cu
         avg_minutes = 0
 
     balance_minutes = total_worked_minutes - required_weekly_minutes
-    is_achieved = (avg_minutes >= DAILY_TARGET_MINUTES) if eligible_days_count > 0 else False
+    is_achieved = (avg_minutes >= target_minutes) if eligible_days_count > 0 else False
 
     status_label = "Weekly Target Achieved" if is_achieved else "Weekly Target Below Average"
     if eligible_days_count == 0:
@@ -488,8 +630,9 @@ def calculate_monthly_summary(year, month, user, settings=None, current_dt=None)
         elif _is_off_day_extra_credit(d, record, settings, sat_sched):
             extra_credit_minutes += day_sum['worked_minutes']
 
+    target_minutes = get_user_daily_target_minutes(settings)
     total_actual_worked_minutes = eligible_worked_minutes + extra_credit_minutes
-    total_monthly_target_minutes = total_eligible_days * DAILY_TARGET_MINUTES
+    total_monthly_target_minutes = total_eligible_days * target_minutes
 
     if total_eligible_days > 0:
         monthly_avg_minutes = int(round(eligible_worked_minutes / total_eligible_days))
@@ -570,7 +713,7 @@ def calculate_monthly_summary(year, month, user, settings=None, current_dt=None)
     weekly_chart_colors = ['#22c55e' if w['is_achieved'] else '#ef4444' for w in weekly_summaries]
 
     month_name = calendar.month_name[month]
-    target_hours_formatted = format_duration(DAILY_TARGET_MINUTES)
+    target_hours_formatted = format_duration(target_minutes)
 
     return {
         'year': year,
@@ -589,7 +732,7 @@ def calculate_monthly_summary(year, month, user, settings=None, current_dt=None)
         'monthly_avg_minutes': monthly_avg_minutes,
         'monthly_avg_formatted': format_duration(monthly_avg_minutes),
         'monthly_avg_target_formatted': target_hours_formatted,
-        'is_monthly_target_achieved': monthly_avg_minutes >= DAILY_TARGET_MINUTES if total_eligible_days > 0 else False,
+        'is_monthly_target_achieved': monthly_avg_minutes >= target_minutes if total_eligible_days > 0 else False,
 
         'monthly_balance_minutes': monthly_balance_minutes,
         'monthly_balance_formatted': format_duration(monthly_balance_minutes, show_sign=True),

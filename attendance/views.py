@@ -11,12 +11,14 @@ from django.views.decorators.http import require_safe
 from .forms import AttendanceEntryForm, AttendanceSettingsForm
 from .models import AttendanceRecord, AttendanceSettings, SaturdaySchedule
 from .services import (
-    DAILY_TARGET_MINUTES,
     calculate_daily_summary,
+    calculate_expected_checkout,
     calculate_monthly_summary,
+    format_duration,
     get_current_date,
     get_current_datetime,
     get_recent_time_suggestions,
+    get_user_daily_target_minutes,
     is_weekly_off_day,
 )
 
@@ -57,6 +59,7 @@ def entry_view(request, date_str=None):
             messages.error(request, invalid_date_error)
             return redirect('entry')
 
+        apply_default_login = (request.POST.get('apply_default_login') == '1')
         apply_default_logout = (request.POST.get('apply_default_logout') == '1')
         form = AttendanceEntryForm(
             request.POST,
@@ -64,6 +67,7 @@ def entry_view(request, date_str=None):
             target_date=target_date,
             user=request.user,
             settings=settings,
+            apply_default_login=apply_default_login,
             apply_default_logout=apply_default_logout,
         )
         if form.is_valid():
@@ -111,6 +115,24 @@ def entry_view(request, date_str=None):
 
     suggestions = get_recent_time_suggestions(request.user, target_date, limit=5)
 
+    daily_working_minutes = get_user_daily_target_minutes(settings)
+    daily_working_formatted = format_duration(daily_working_minutes)
+
+    initial_check_in = None
+    if form.is_bound:
+        raw_check_in = form['check_in'].value()
+        if raw_check_in:
+            for time_fmt in ('%H:%M', '%H:%M:%S'):
+                try:
+                    initial_check_in = datetime.strptime(raw_check_in.strip(), time_fmt).time()
+                    break
+                except ValueError:
+                    continue
+    elif record and record.check_in:
+        initial_check_in = record.check_in
+
+    expected_checkout = calculate_expected_checkout(initial_check_in, daily_working_minutes)
+
     context = {
         'page_title': 'Daily Attendance Entry',
         'target_date': target_date,
@@ -126,9 +148,15 @@ def entry_view(request, date_str=None):
         'saturday_schedule': saturday_schedule,
         'recorded_dates_json': recorded_dates_json,
         'invalid_date_error': invalid_date_error,
+        'default_login_enabled': settings.default_login_enabled and settings.default_login_time is not None,
+        'default_login_time_iso': settings.default_login_time.strftime('%H:%M') if settings.default_login_time else '',
+        'default_login_time_display': settings.default_login_time.strftime('%I:%M %p') if settings.default_login_time else '',
         'default_logout_enabled': settings.default_logout_enabled and settings.default_logout_time is not None,
         'default_logout_time_iso': settings.default_logout_time.strftime('%H:%M') if settings.default_logout_time else '',
         'default_logout_time_display': settings.default_logout_time.strftime('%I:%M %p') if settings.default_logout_time else '',
+        'daily_working_minutes': daily_working_minutes,
+        'daily_working_formatted': daily_working_formatted,
+        'expected_checkout': expected_checkout,
         'recent_check_in_suggestions': suggestions['check_in'],
         'recent_check_out_suggestions': suggestions['check_out'],
         'form': form,
@@ -244,7 +272,7 @@ def analytics_view(request):
         'weekly_chart_labels_json': json.dumps(monthly_data['weekly_chart_labels']),
         'weekly_chart_values_json': json.dumps(monthly_data['weekly_chart_values']),
         'weekly_chart_colors_json': json.dumps(monthly_data['weekly_chart_colors']),
-        'daily_target_hours': round(DAILY_TARGET_MINUTES / 60.0, 2),
+        'daily_target_hours': round(get_user_daily_target_minutes(settings) / 60.0, 4),
     }
     return render(request, 'attendance/analytics.html', context)
 
@@ -252,7 +280,7 @@ def analytics_view(request):
 @login_required
 def settings_view(request):
     """
-    Settings Page: Per-user weekly off selection, Default Logout configuration,
+    Settings Page: Per-user daily working hours, weekly off selection, Default Logout configuration,
     and read-only attendance rules.
     """
     settings = AttendanceSettings.get_for_user(request.user)
@@ -266,10 +294,12 @@ def settings_view(request):
     else:
         form = AttendanceSettingsForm(instance=settings)
 
+    target_minutes = get_user_daily_target_minutes(settings)
+    daily_target_formatted = format_duration(target_minutes)
+
     read_only_rules = [
-        {'label': 'Daily Target', 'value': '09h 15m (555 minutes)'},
-        {'label': 'Attendance Window Starts', 'value': '08:30 AM'},
-        {'label': 'Attendance Window Ends', 'value': '07:30 PM'},
+        {'label': 'Configured Daily Target', 'value': f'{daily_target_formatted} ({target_minutes} minutes)'},
+        {'label': 'Attendance Window', 'value': 'Any time of day (no 08:30 AM / 07:30 PM restriction)'},
         {'label': 'Maximum Countable Hours Per Day', 'value': '11h 00m (660 minutes)'},
         {'label': 'Timezone', 'value': 'Asia/Kolkata'},
         {'label': 'Leave Policy', 'value': 'All leave types are excluded from attendance targets, averages and monthly balance.'},
@@ -279,6 +309,8 @@ def settings_view(request):
     context = {
         'page_title': 'Attendance Settings',
         'form': form,
+        'daily_target_formatted': daily_target_formatted,
+        'daily_target_minutes': target_minutes,
         'read_only_rules': read_only_rules,
     }
     return render(request, 'attendance/settings.html', context)

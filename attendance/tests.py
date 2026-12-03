@@ -3,10 +3,12 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
-from django.test import Client, TestCase
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 
+from .admin import AttendanceSettingsAdminForm
 from .forms import AttendanceEntryForm, AttendanceSettingsForm
 from .models import AttendanceRecord, AttendanceSettings, SaturdaySchedule
 from .services import (
@@ -15,6 +17,7 @@ from .services import (
     TIMEZONE_KOLKATA,
     calculate_daily_summary,
     calculate_daily_working_minutes,
+    calculate_expected_checkout,
     calculate_monthly_summary,
     calculate_weekly_summary,
     format_duration,
@@ -31,13 +34,13 @@ class DailyCalculationTests(TestCase):
         self.user = User.objects.create_user(email='daily@example.com', full_name='Daily User', password='StrongPass!234')
         self.settings = AttendanceSettings.get_for_user(self.user)
 
-    def test_window_clipping_and_limits(self):
-        self.assertEqual(calculate_daily_working_minutes(time(8, 0), time(18, 0)), 570)
+    def test_anytime_working_calculation_and_max_limit(self):
+        self.assertEqual(calculate_daily_working_minutes(time(8, 0), time(18, 0)), 600)
         self.assertEqual(calculate_daily_working_minutes(time(9, 0), time(18, 15)), 555)
         self.assertEqual(calculate_daily_working_minutes(time(8, 30), time(19, 30)), 660)
-        self.assertEqual(calculate_daily_working_minutes(time(9, 0), time(20, 0)), 630)
-        self.assertEqual(calculate_daily_working_minutes(time(7, 0), time(8, 0)), 0)
-        self.assertEqual(calculate_daily_working_minutes(time(19, 45), time(20, 30)), 0)
+        self.assertEqual(calculate_daily_working_minutes(time(9, 0), time(20, 0)), 660)
+        self.assertEqual(calculate_daily_working_minutes(time(7, 0), time(8, 0)), 60)
+        self.assertEqual(calculate_daily_working_minutes(time(19, 45), time(20, 30)), 45)
         self.assertEqual(calculate_daily_working_minutes(time(17, 0), time(9, 0)), 0)
         self.assertEqual(calculate_daily_working_minutes(time(9, 0), time(9, 0)), 0)
 
@@ -205,7 +208,7 @@ class PastDateValidationAndIndependentFieldsTests(TestCase):
         self.client.force_login(self.user)
 
     @patch('attendance.forms.get_current_datetime')
-    def test_past_date_later_than_current_clock_accepted_and_today_future_rejected(self, mock_now):
+    def test_future_times_and_future_dates_including_weekly_off_accepted(self, mock_now):
         # Current time: 1 Dec 2026, 10:00 AM IST
         mock_now.return_value = datetime(2026, 12, 1, 10, 0, tzinfo=TIMEZONE_KOLKATA)
 
@@ -218,38 +221,44 @@ class PastDateValidationAndIndependentFieldsTests(TestCase):
         )
         self.assertTrue(form_past.is_valid(), form_past.errors)
 
-        # Today's future check-in (11:00 AM > 10:00 AM) rejected
+        # Today's future check-in (11:00 AM > 10:00 AM) accepted
         form_today_in = AttendanceEntryForm(
             data={'status': 'present', 'check_in': '11:00', 'check_out': ''},
             target_date=date(2026, 12, 1),
             user=self.user,
             settings=self.settings,
         )
-        self.assertFalse(form_today_in.is_valid())
-        self.assertIn('check_in', form_today_in.errors)
+        self.assertTrue(form_today_in.is_valid(), form_today_in.errors)
 
-        # Today's future check-out (06:00 PM > 10:00 AM) rejected
+        # Today's future check-out (06:00 PM > 10:00 AM) accepted
         form_today_out = AttendanceEntryForm(
             data={'status': 'present', 'check_in': '09:00', 'check_out': '18:00'},
             target_date=date(2026, 12, 1),
             user=self.user,
             settings=self.settings,
         )
-        self.assertFalse(form_today_out.is_valid())
-        self.assertIn('check_out', form_today_out.errors)
+        self.assertTrue(form_today_out.is_valid(), form_today_out.errors)
 
-        # Actual future date blocked
-        form_future = AttendanceEntryForm(
+        # Future calendar date accepted for present, leave, and weekly_off (e.g. festival)
+        form_future_present = AttendanceEntryForm(
             data={'status': 'present', 'check_in': '09:00', 'check_out': '18:00'},
             target_date=date(2026, 12, 2),
             user=self.user,
             settings=self.settings,
         )
-        self.assertFalse(form_future.is_valid())
-        self.assertTrue(form_future.non_field_errors())
+        self.assertTrue(form_future_present.is_valid(), form_future_present.errors)
+
+        res_future_off = self.client.post(reverse('entry_date', kwargs={'date_str': '2026-12-25'}), {
+            'status': 'weekly_off',
+            'notes': 'Christmas Festival',
+        }, follow=True)
+        self.assertEqual(res_future_off.status_code, 200)
+        rec_festival = AttendanceRecord.objects.get(user=self.user, date=date(2026, 12, 25))
+        self.assertEqual(rec_festival.status, 'weekly_off')
+        self.assertEqual(rec_festival.notes, 'Christmas Festival')
 
     @patch('attendance.forms.get_current_datetime')
-    def test_ist_midnight_boundary(self, mock_now):
+    def test_ist_midnight_boundary_allows_past_and_today_entries(self, mock_now):
         # 2026-12-01 00:15 IST (UTC is still 2026-11-30 18:45)
         mock_now.return_value = datetime(2026, 12, 1, 0, 15, tzinfo=TIMEZONE_KOLKATA)
 
@@ -261,14 +270,13 @@ class PastDateValidationAndIndependentFieldsTests(TestCase):
         )
         self.assertTrue(form_nov30.is_valid())
 
-        form_dec1_future = AttendanceEntryForm(
-            data={'status': 'present', 'check_in': '00:30', 'check_out': ''},
+        form_dec1_later = AttendanceEntryForm(
+            data={'status': 'present', 'check_in': '09:30', 'check_out': '17:30'},
             target_date=date(2026, 12, 1),
             user=self.user,
             settings=self.settings,
         )
-        self.assertFalse(form_dec1_future.is_valid())
-        self.assertIn('check_in', form_dec1_future.errors)
+        self.assertTrue(form_dec1_later.is_valid(), form_dec1_later.errors)
 
     @patch('attendance.forms.get_current_datetime')
     @patch('attendance.views.get_current_datetime')
@@ -331,40 +339,102 @@ class DefaultLogoutTests(TestCase):
         self.client.force_login(self.user)
 
     def test_settings_validation_and_persistence_across_sessions(self):
-        # Out-of-window default logout rejected (08:30 AM - 07:30 PM only)
-        form_early = AttendanceSettingsForm(
-            data={'weekly_off_days': ['6'], 'default_logout_enabled': True, 'default_logout_time': '08:00'},
+        # Before 08:30 AM and after 07:30 PM default login/logout times are accepted
+        form_unrestricted = AttendanceSettingsForm(
+            data={
+                'working_hours': '9',
+                'working_minutes': '15',
+                'weekly_off_days': ['6'],
+                'default_login_enabled': True,
+                'default_login_time': '08:00',
+                'default_logout_enabled': True,
+                'default_logout_time': '20:00',
+            },
             instance=self.settings,
         )
-        self.assertFalse(form_early.is_valid())
-        self.assertIn('default_logout_time', form_early.errors)
+        self.assertTrue(form_unrestricted.is_valid(), form_unrestricted.errors)
 
-        form_late = AttendanceSettingsForm(
-            data={'weekly_off_days': ['6'], 'default_logout_enabled': True, 'default_logout_time': '20:00'},
+        # Enabling default login or logout without time is rejected
+        form_missing_login = AttendanceSettingsForm(
+            data={
+                'working_hours': '9',
+                'working_minutes': '15',
+                'weekly_off_days': ['6'],
+                'default_login_enabled': True,
+                'default_login_time': '',
+            },
             instance=self.settings,
         )
-        self.assertFalse(form_late.is_valid())
+        self.assertFalse(form_missing_login.is_valid())
+        self.assertIn('default_login_time', form_missing_login.errors)
 
-        # Enabling without time rejected
         form_missing = AttendanceSettingsForm(
-            data={'weekly_off_days': ['6'], 'default_logout_enabled': True, 'default_logout_time': ''},
+            data={
+                'working_hours': '9',
+                'working_minutes': '15',
+                'weekly_off_days': ['6'],
+                'default_logout_enabled': True,
+                'default_logout_time': '',
+            },
             instance=self.settings,
         )
         self.assertFalse(form_missing.is_valid())
+        self.assertIn('default_logout_time', form_missing.errors)
 
-        # Valid save persists across logout & login
+        # Valid save for both default login & default logout persists across logout & login
         res = self.client.post(reverse('settings'), {
+            'working_hours': '9',
+            'working_minutes': '15',
             'weekly_off_days': ['6'],
+            'default_login_enabled': 'on',
+            'default_login_time': '08:00',
             'default_logout_enabled': 'on',
-            'default_logout_time': '18:30',
+            'default_logout_time': '20:15',
         }, follow=True)
         self.assertContains(res, 'Settings updated successfully')
 
         self.client.post(reverse('logout'))
         self.client.post(reverse('login'), {'email': 'dl@example.com', 'password': 'StrongPass!234'})
         self.settings.refresh_from_db()
+        self.assertTrue(self.settings.default_login_enabled)
+        self.assertEqual(self.settings.default_login_time, time(8, 0))
         self.assertTrue(self.settings.default_logout_enabled)
-        self.assertEqual(self.settings.default_logout_time, time(18, 30))
+        self.assertEqual(self.settings.default_logout_time, time(20, 15))
+
+    def test_default_login_application_and_manual_preservation(self):
+        self.settings.default_login_enabled = True
+        self.settings.default_login_time = time(8, 15)
+        self.settings.save()
+
+        # Without confirmation flag, missing check_in stays empty
+        self.client.post(reverse('entry_date', kwargs={'date_str': '2026-11-26'}), {
+            'status': 'present',
+            'check_in': '',
+            'check_out': '18:00',
+            'apply_default_login': '0',
+        })
+        rec_unconfirmed = AttendanceRecord.objects.get(user=self.user, date=date(2026, 11, 26))
+        self.assertIsNone(rec_unconfirmed.check_in)
+
+        # With confirmation flag, DB default_login_time is applied (works before 08:30 AM)
+        self.client.post(reverse('entry_date', kwargs={'date_str': '2026-11-26'}), {
+            'status': 'present',
+            'check_in': '',
+            'check_out': '18:00',
+            'apply_default_login': '1',
+        })
+        rec_confirmed = AttendanceRecord.objects.get(user=self.user, date=date(2026, 11, 26))
+        self.assertEqual(rec_confirmed.check_in, time(8, 15))
+
+        # Manual check_in is never overwritten
+        self.client.post(reverse('entry_date', kwargs={'date_str': '2026-11-25'}), {
+            'status': 'present',
+            'check_in': '09:30',
+            'check_out': '18:30',
+            'apply_default_login': '1',
+        })
+        rec_manual = AttendanceRecord.objects.get(user=self.user, date=date(2026, 11, 25))
+        self.assertEqual(rec_manual.check_in, time(9, 30))
 
     @patch('attendance.forms.get_current_datetime')
     @patch('attendance.views.get_current_datetime')
@@ -542,3 +612,303 @@ class MultiUserIsolationTests(TestCase):
         res = anon.get('/health/')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json().get('status'), 'ok')
+
+
+class DailyWorkingHoursSettingsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email='dwh@example.com', full_name='DWH User', password='StrongPass!234')
+        self.other_user = User.objects.create_user(email='dwh2@example.com', full_name='DWH User 2', password='StrongPass!234')
+        self.client = Client()
+        self.client.force_login(self.user)
+
+    def test_new_user_receives_555_minutes_default(self):
+        settings = AttendanceSettings.get_for_user(self.user)
+        self.assertEqual(settings.daily_working_minutes, 555)
+        self.assertEqual(settings.daily_working_hours_part, 9)
+        self.assertEqual(settings.daily_working_minutes_part, 15)
+
+    def test_valid_durations_save_and_persist_across_sessions(self):
+        for hours, mins, expected in [(8, 0, 480), (9, 15, 555), (10, 30, 630), (11, 0, 660)]:
+            res = self.client.post(reverse('settings'), {
+                'working_hours': str(hours),
+                'working_minutes': str(mins),
+                'weekly_off_days': ['6'],
+            }, follow=True)
+            self.assertEqual(res.status_code, 200)
+            self.assertContains(res, 'Settings updated successfully')
+            settings = AttendanceSettings.get_for_user(self.user)
+            self.assertEqual(settings.daily_working_minutes, expected)
+
+        # Persist across logout & login (ending at 11h 00m = 660m)
+        self.client.post(reverse('logout'))
+        self.client.post(reverse('login'), {'email': 'dwh@example.com', 'password': 'StrongPass!234'})
+        res_settings = self.client.get(reverse('settings'))
+        self.assertContains(res_settings, '11h 00m')
+        self.assertEqual(AttendanceSettings.get_for_user(self.user).daily_working_minutes, 660)
+
+    def test_invalid_durations_rejected_across_form_model_and_admin(self):
+        settings = AttendanceSettings.get_for_user(self.user)
+
+        invalid_payloads = [
+            {'working_hours': '11', 'working_minutes': '15'},   # > 660
+            {'working_hours': '12', 'working_minutes': '0'},    # > 11h
+            {'working_hours': '0', 'working_minutes': '0'},     # 0 total
+            {'working_hours': '9', 'working_minutes': '60'},    # minutes > 59
+            {'working_hours': '9', 'working_minutes': '-1'},    # negative minutes
+            {'working_hours': '-1', 'working_minutes': '30'},   # negative hours
+            {'working_hours': '', 'working_minutes': '15'},     # empty hours
+            {'working_hours': '9', 'working_minutes': ''},      # empty minutes
+            {'working_hours': 'abc', 'working_minutes': '15'},  # non-numeric
+        ]
+        for payload in invalid_payloads:
+            form = AttendanceSettingsForm(data={**payload, 'weekly_off_days': ['6']}, instance=settings)
+            self.assertFalse(form.is_valid(), f"Expected invalid form for {payload}")
+
+        # Model-level validation rejects 0 and > 660 even on direct save()
+        for bad_val in (0, 661):
+            settings.daily_working_minutes = bad_val
+            with self.assertRaises(ValidationError):
+                settings.full_clean()
+            with self.assertRaises(ValidationError):
+                settings.save()
+
+        # Django Admin form rejects < 1 and > 660
+        for bad_val in (0, 661):
+            admin_form = AttendanceSettingsAdminForm(
+                data={
+                    'user': self.user.pk,
+                    'weekly_off_days': '5,6',
+                    'default_logout_enabled': False,
+                    'daily_working_minutes': bad_val,
+                },
+                instance=AttendanceSettings.get_for_user(self.user),
+            )
+            self.assertFalse(admin_form.is_valid())
+            self.assertIn('daily_working_minutes', admin_form.errors)
+
+    def test_two_users_configure_different_working_durations_independently(self):
+        self.client.post(reverse('settings'), {
+            'working_hours': '8',
+            'working_minutes': '0',
+            'weekly_off_days': ['6'],
+        })
+        client_two = Client()
+        client_two.force_login(self.other_user)
+        client_two.post(reverse('settings'), {
+            'working_hours': '10',
+            'working_minutes': '30',
+            'weekly_off_days': ['6'],
+        })
+        self.assertEqual(AttendanceSettings.get_for_user(self.user).daily_working_minutes, 480)
+        self.assertEqual(AttendanceSettings.get_for_user(self.other_user).daily_working_minutes, 630)
+
+
+class MigrationBackfillTests(TransactionTestCase):
+    def test_0002_migration_backfills_existing_rows_with_555(self):
+        executor = MigrationExecutor(connection)
+        migrate_from = [('attendance', '0001_initial')]
+        migrate_to = [('attendance', '0002_attendancesettings_daily_working_minutes')]
+
+        executor.migrate(migrate_from)
+        old_apps = executor.loader.project_state(migrate_from).apps
+        OldUser = old_apps.get_model('accounts', 'User')
+        OldSettings = old_apps.get_model('attendance', 'AttendanceSettings')
+        u = OldUser.objects.create(email='pre_mig@example.com', full_name='Pre Mig', password='!')
+        OldSettings.objects.create(user_id=u.id, weekly_off_days='5,6')
+
+        executor.loader.build_graph()
+        executor.migrate(migrate_to)
+        new_apps = executor.loader.project_state(migrate_to).apps
+        NewSettings = new_apps.get_model('attendance', 'AttendanceSettings')
+        migrated = NewSettings.objects.get(user_id=u.id)
+        self.assertEqual(migrated.daily_working_minutes, 555)
+
+
+class ExpectedCheckoutTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(email='eco@example.com', full_name='ECO User', password='StrongPass!234')
+        self.settings = AttendanceSettings.get_for_user(self.user)
+        self.client = Client()
+        self.client.force_login(self.user)
+
+    def test_expected_checkout_calculations_without_window_restriction(self):
+        res1 = calculate_expected_checkout(time(9, 36), 555)
+        self.assertEqual(res1['time_display'], '06:51 PM')
+        self.assertFalse(res1['is_outside_window'])
+
+        res2 = calculate_expected_checkout(time(9, 0), 480)
+        self.assertEqual(res2['time_display'], '05:00 PM')
+        self.assertFalse(res2['is_outside_window'])
+
+        res3 = calculate_expected_checkout(time(10, 30), 555)
+        self.assertEqual(res3['time_display'], '07:45 PM')
+        self.assertFalse(res3['is_outside_window'])
+        self.assertEqual(res3['warning_message'], '')
+
+    def test_entry_page_renders_preview_only_and_never_populates_checkout(self):
+        AttendanceRecord.objects.create(
+            user=self.user,
+            date=date(2026, 11, 24),
+            status='present',
+            check_in=time(10, 30),
+            check_out=None,
+        )
+        res = self.client.get(reverse('entry_date', kwargs={'date_str': '2026-11-24'}))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Today Checkout Time')
+        self.assertContains(res, '07:45 PM')
+        self.assertNotContains(res, 'Expected checkout falls outside the configured working window')
+        self.assertIsNone(res.context['form'].initial.get('check_out'))
+        self.assertContains(res, 'data-daily-working-minutes="555"')
+
+        # Manual check_out stays preserved
+        AttendanceRecord.objects.create(
+            user=self.user,
+            date=date(2026, 11, 23),
+            status='present',
+            check_in=time(9, 36),
+            check_out=time(18, 0),
+        )
+        res_manual = self.client.get(reverse('entry_date', kwargs={'date_str': '2026-11-23'}))
+        self.assertContains(res_manual, '06:51 PM')
+        self.assertEqual(res_manual.context['record'].check_out, time(18, 0))
+
+
+class ProgressBarAndPropagationTests(TestCase):
+    def setUp(self):
+        self.user_a = User.objects.create_user(email='pb_a@example.com', full_name='PB A', password='StrongPass!234')
+        self.user_b = User.objects.create_user(email='pb_b@example.com', full_name='PB B', password='StrongPass!234')
+        self.settings_a = AttendanceSettings.get_for_user(self.user_a)
+        self.settings_b = AttendanceSettings.get_for_user(self.user_b)
+        self.settings_a.daily_working_minutes = 480  # 08h 00m
+        self.settings_a.save()
+        self.settings_b.daily_working_minutes = 600  # 10h 00m
+        self.settings_b.save()
+        self.client_a = Client()
+        self.client_a.force_login(self.user_a)
+
+    def test_progress_bar_renders_across_all_states(self):
+        # 1. Unrecorded working date (initial state with no Check-in): Green 00:00, Red full target (08:00), 0%
+        res_unrec = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-18'}))
+        self.assertContains(res_unrec, 'id="dailyProgressSection"')
+        self.assertContains(res_unrec, '<span id="progressGreenTime" class="progress-graph-time">00:00</span>', html=True)
+        self.assertContains(res_unrec, '<span id="progressRedTime" class="progress-graph-time">08:00</span>', html=True)
+        self.assertContains(res_unrec, '<span class="progress-pct" id="dailyProgressHeaderPct">0%</span>', html=True)
+
+        # 2. Incomplete present on past date (00:00 green, full configured 08:00 red, 0%)
+        AttendanceRecord.objects.create(
+            user=self.user_a, date=date(2026, 11, 17), status='present', check_in=time(9, 0), check_out=None
+        )
+        res_inc = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-17'}))
+        self.assertContains(res_inc, '<span id="progressGreenTime" class="progress-graph-time">00:00</span>', html=True)
+        self.assertContains(res_inc, '<span id="progressRedTime" class="progress-graph-time">08:00</span>', html=True)
+        self.assertContains(res_inc, '0%')
+        self.assertContains(res_inc, 'Checkout Missing')
+
+        # 3. Partial progress (04:00 out of 08:00 = 50%)
+        AttendanceRecord.objects.create(
+            user=self.user_a, date=date(2026, 11, 16), status='present', check_in=time(9, 0), check_out=time(13, 0)
+        )
+        res_part = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-16'}))
+        self.assertContains(res_part, '<span id="progressGreenTime" class="progress-graph-time">04:00</span>', html=True)
+        self.assertContains(res_part, '<span id="progressRedTime" class="progress-graph-time">04:00</span>', html=True)
+        self.assertContains(res_part, '50%')
+
+        # 4. 100% progress (08:00 green, 00:00 red)
+        AttendanceRecord.objects.create(
+            user=self.user_a, date=date(2026, 11, 13), status='present', check_in=time(9, 0), check_out=time(17, 0)
+        )
+        res_full = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-13'}))
+        self.assertContains(res_full, '<span id="progressGreenTime" class="progress-graph-time">08:00</span>', html=True)
+        self.assertContains(res_full, '<span id="progressRedTime" class="progress-graph-time">00:00</span>', html=True)
+        self.assertContains(res_full, '100%')
+
+        # 5. Leave -> Not Applicable
+        AttendanceRecord.objects.create(
+            user=self.user_a, date=date(2026, 11, 12), status='paid_leave', leave_reason='Trip'
+        )
+        res_leave = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-12'}))
+        self.assertContains(res_leave, 'id="dailyProgressSection"')
+        self.assertContains(res_leave, 'Not Applicable')
+
+        # 6. Validation error POST still renders progress graph
+        res_err = self.client_a.post(reverse('entry_date', kwargs={'date_str': '2026-11-11'}), {
+            'status': 'present',
+            'check_in': '',
+            'check_out': '',
+        })
+        self.assertEqual(res_err.status_code, 200)
+        self.assertContains(res_err, 'id="dailyProgressSection"')
+
+        # 7. Off Saturday completed Present shows actual 05:00 HH:MM in green + No Daily Target + Extra Credit preserved
+        sat_off = date(2026, 11, 14)
+        SaturdaySchedule.objects.create(user=self.user_a, date=sat_off, saturday_type='off')
+        AttendanceRecord.objects.create(
+            user=self.user_a, date=sat_off, status='present', check_in=time(9, 0), check_out=time(14, 0)
+        )
+        res_off_sat = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-14'}))
+        self.assertContains(res_off_sat, '<span id="progressGreenTime" class="progress-graph-time">05:00</span>', html=True)
+        self.assertContains(res_off_sat, 'No Daily Target')
+        self.assertEqual(res_off_sat.context['daily_summary']['extra_minutes'], 300)
+        self.assertEqual(res_off_sat.context['daily_summary']['extra_formatted'], '05h 00m')
+
+        # 8. Sunday (Weekly Off) with Present record gets NO Extra Credit and shows Not Applicable
+        sunday = date(2026, 11, 15)
+        AttendanceRecord.objects.create(
+            user=self.user_a, date=sunday, status='present', check_in=time(9, 0), check_out=time(14, 0)
+        )
+        res_sun = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-15'}))
+        self.assertContains(res_sun, 'Weekly Off')
+        self.assertContains(res_sun, 'Not Applicable')
+        self.assertEqual(res_sun.context['daily_summary']['extra_minutes'], 0)
+
+        # 9. Not Set Saturday shows Not Applicable
+        sat_not_set = date(2026, 11, 21)
+        res_not_set = self.client_a.get(reverse('entry_date', kwargs={'date_str': '2026-11-21'}))
+        self.assertContains(res_not_set, 'Schedule Not Set')
+        self.assertContains(res_not_set, 'Not Applicable')
+
+    def test_user_targets_propagate_across_daily_weekly_monthly_and_analytics(self):
+        d = date(2026, 11, 10)  # Tuesday
+        rec_a = AttendanceRecord.objects.create(user=self.user_a, date=d, status='present', check_in=time(9, 0), check_out=time(17, 0))  # 480m
+        rec_b = AttendanceRecord.objects.create(user=self.user_b, date=d, status='present', check_in=time(9, 0), check_out=time(17, 0))  # 480m
+
+        # Sunday Present record must NOT contribute Extra Credit or balance for user_a
+        AttendanceRecord.objects.create(user=self.user_a, date=date(2026, 11, 15), status='present', check_in=time(9, 0), check_out=time(13, 0))
+
+        sum_a = calculate_daily_summary(d, rec_a, self.settings_a)
+        sum_b = calculate_daily_summary(d, rec_b, self.settings_b)
+        self.assertEqual(sum_a['required_minutes'], 480)
+        self.assertEqual(sum_a['progress_pct'], 100)
+        self.assertEqual(sum_b['required_minutes'], 600)
+        self.assertEqual(sum_b['remaining_minutes'], 120)
+        self.assertEqual(sum_b['progress_pct'], 80)
+
+        simulated_now = datetime(2026, 11, 20, 12, 0, tzinfo=TIMEZONE_KOLKATA)
+        monthly_a = calculate_monthly_summary(2026, 11, self.user_a, self.settings_a, current_dt=simulated_now)
+        monthly_b = calculate_monthly_summary(2026, 11, self.user_b, self.settings_b, current_dt=simulated_now)
+
+        self.assertEqual(monthly_a['total_eligible_days'], 1)
+        self.assertEqual(monthly_a['total_actual_worked_minutes'], 480)
+        self.assertEqual(monthly_a['total_monthly_target_minutes'], 480)
+        self.assertEqual(monthly_a['monthly_balance_minutes'], 0)
+        self.assertEqual(monthly_a['remaining_eligible_days'], 0)
+        self.assertEqual(monthly_a['monthly_avg_target_formatted'], '08h 00m')
+        self.assertTrue(monthly_a['is_monthly_target_achieved'])
+
+        # Weekly summary reflects 8h target for user_a
+        week_2_a = [w for w in monthly_a['weekly_summaries'] if w['eligible_days'] == 1][0]
+        self.assertEqual(week_2_a['required_minutes'], 480)
+        self.assertTrue(week_2_a['is_achieved'])
+
+        self.assertEqual(monthly_b['total_monthly_target_minutes'], 600)
+        self.assertEqual(monthly_b['monthly_balance_minutes'], -120)
+        self.assertEqual(monthly_b['monthly_avg_target_formatted'], '10h 00m')
+        self.assertFalse(monthly_b['is_monthly_target_achieved'])
+
+        res_analytics_a = self.client_a.get(reverse('analytics') + '?year=2026&month=11')
+        self.assertEqual(res_analytics_a.context['daily_target_hours'], 8.0)
+        self.assertContains(res_analytics_a, 'Target: 08h 00m')
+        self.assertContains(res_analytics_a, "data-target-hours='8.0'")
+        self.assertContains(res_analytics_a, "data-target-formatted='08h 00m'")
+        self.assertNotContains(res_analytics_a, '09h 15m')

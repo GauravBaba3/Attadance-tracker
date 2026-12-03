@@ -20,6 +20,15 @@ class AttendanceSettings(models.Model):
         default='5,6',
         help_text="Comma-separated weekday integers (0=Mon, 6=Sun)",
     )
+    default_login_enabled = models.BooleanField(
+        default=False,
+        help_text="Whether to prompt to apply a configured default login time when check-in is missing",
+    )
+    default_login_time = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="Configured default login time",
+    )
     default_logout_enabled = models.BooleanField(
         default=False,
         help_text="Whether to prompt to apply a configured default logout time when check-out is missing",
@@ -29,6 +38,7 @@ class AttendanceSettings(models.Model):
         blank=True,
         help_text="Configured default logout time (08:30 AM - 07:30 PM)",
     )
+    daily_working_minutes = models.PositiveSmallIntegerField(default=555)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -37,6 +47,38 @@ class AttendanceSettings(models.Model):
 
     def __str__(self):
         return f"Settings ({self.user}, Off days: {self.weekly_off_days})"
+
+    @property
+    def daily_working_hours_part(self):
+        return int(self.daily_working_minutes) // 60
+
+    @property
+    def daily_working_minutes_part(self):
+        return int(self.daily_working_minutes) % 60
+
+    def _validate_daily_working_minutes(self):
+        if self.daily_working_minutes is None or isinstance(self.daily_working_minutes, bool):
+            raise ValidationError({
+                'daily_working_minutes': 'Daily working duration must be between 1 and 660 minutes (maximum 11 hours).'
+            })
+        try:
+            minutes_val = int(self.daily_working_minutes)
+        except (TypeError, ValueError):
+            raise ValidationError({
+                'daily_working_minutes': 'Daily working duration must be a valid integer between 1 and 660 minutes.'
+            })
+        if minutes_val < 1 or minutes_val > 660:
+            raise ValidationError({
+                'daily_working_minutes': 'Daily working duration must be between 1 and 660 minutes (maximum 11 hours).'
+            })
+
+    def clean(self):
+        super().clean()
+        self._validate_daily_working_minutes()
+
+    def save(self, *args, **kwargs):
+        self._validate_daily_working_minutes()
+        super().save(*args, **kwargs)
 
     def get_weekly_off_set(self):
         if not self.weekly_off_days:

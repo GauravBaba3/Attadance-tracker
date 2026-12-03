@@ -144,7 +144,7 @@ body {
 }
 
 .grid-2col {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
 }
 
 .grid-6col {
@@ -511,7 +511,7 @@ body {
     flex-direction: column;
     gap: 12px;
     border-top: 1px solid var(--border-color);
-    padding-top: 18px;
+    /* padding-top: 18px; */
 }
 
 .metric-row {
@@ -2850,5 +2850,163 @@ body {
 
     .modal-footer-actions {
         gap: 8px;
+    }
+}
+
+/* ==========================================================================
+   Configurable Daily Working Hours, Persistent Progress Bar & Expected Checkout
+   ========================================================================== */
+
+.is-hidden {
+    display: none !important;
+}
+
+.settings-duration-grid {
+    gap: 14px;
+    margin-bottom: 10px;
+}
+
+.settings-duration-grid .form-group {
+    margin-bottom: 0;
+}
+
+.settings-target-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background-color: var(--primary-light);
+    border: 1px solid var(--blue-border);
+    border-radius: var(--radius-sm);
+    color: var(--primary);
+    font-size: 0.9rem;
+    margin-bottom: 4px;
+    font-variant-numeric: tabular-nums;
+}
+
+.expected-checkout-row {
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+.expected-checkout-metric .metric-name {
+    font-weight: 500;
+}
+
+.expected-checkout-time {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.expected-checkout-warning {
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background-color: var(--amber-bg);
+    border: 1px solid var(--amber-border);
+    color: #92400e;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+/* Two-Color Horizontal Time Progress Graph */
+.progress-graph-bar {
+    width: 100%;
+    min-height: 52px;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background-color: #f1f5f9;
+    border: 1px solid #cbd5e1;
+}
+
+.progress-graph-two-color {
+    display: flex;
+    width: 100%;
+    min-height: 50px;
+}
+
+.progress-graph-green,
+.progress-graph-red {
+    flex-basis: 0%;
+    flex-shrink: 1;
+    min-width: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 8px;
+    color: #ffffff;
+    transition: flex-grow 0.25s ease;
+}
+
+.progress-graph-green {
+    background-color: #16A34A;
+    flex-grow: var(--green-grow, 0);
+}
+
+.progress-graph-red {
+    background-color: #DC2626;
+    flex-grow: var(--red-grow, 100);
+}
+
+.progress-graph-time {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.progress-graph-na {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 50px;
+    padding: 10px 14px;
+    background-color: #475569;
+    color: #ffffff;
+}
+
+.progress-graph-na-text {
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+    .progress-graph-bar,
+    .progress-graph-two-color,
+    .progress-graph-na {
+        min-height: 46px;
+    }
+
+    .progress-graph-green,
+    .progress-graph-red {
+        min-width: 58px;
+        padding: 8px 6px;
+    }
+
+    .progress-graph-time {
+        font-size: 0.925rem;
+    }
+
+    .progress-graph-na-text {
+        font-size: 0.85rem;
+    }
+}
+
+@media (max-width: 390px) {
+    .progress-graph-green,
+    .progress-graph-red {
+        min-width: 52px;
+        padding: 8px 4px;
+    }
+
+    .progress-graph-time {
+        font-size: 0.875rem;
     }
 }

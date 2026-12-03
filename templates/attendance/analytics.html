@@ -44,7 +44,7 @@
         <!-- Card 1: Total Hours Worked -->
         <div class="metric-card">
             <div class="metric-card-header">
-                <span class="card-icon">⏱️</span>
+                <!-- <span class="card-icon">⏱️</span> -->
                 <span class="card-title">Total Hours Worked</span>
             </div>
             <div class="card-main-val">{{ monthly.total_actual_worked_formatted }}</div>
@@ -56,12 +56,12 @@
         <!-- Card 2: Required Monthly Hours -->
         <div class="metric-card">
             <div class="metric-card-header">
-                <span class="card-icon">🎯</span>
+                <!-- <span class="card-icon">🎯</span> -->
                 <span class="card-title">Required Monthly Target</span>
             </div>
             <div class="card-main-val">{{ monthly.total_monthly_target_formatted }}</div>
             <div class="card-sub-info">
-                {{ monthly.total_eligible_days }} working days &times; 09h 15m
+                {{ monthly.total_eligible_days }} working days &times; {{ monthly.monthly_avg_target_formatted }}
                 {% if monthly.is_provisional %}
                     <span class="badge-mini badge-not_set" title="Saturday classification pending">Provisional</span>
                 {% endif %}
@@ -71,7 +71,7 @@
         <!-- Card 3: Monthly Average -->
         <div class="metric-card">
             <div class="metric-card-header">
-                <span class="card-icon">📊</span>
+                <!-- <span class="card-icon">📊</span> -->
                 <span class="card-title">Monthly Average</span>
             </div>
             <div class="card-main-val {% if monthly.is_monthly_target_achieved %}text-green{% else %}text-red{% endif %}">
@@ -88,7 +88,7 @@
         <!-- Card 4: Monthly Balance -->
         <div class="metric-card">
             <div class="metric-card-header">
-                <span class="card-icon">⚖️</span>
+                <!-- <span class="card-icon">⚖️</span> -->
                 <span class="card-title">Monthly Balance</span>
             </div>
             <div class="card-main-val {% if monthly.is_balance_positive %}text-green{% else %}text-red{% endif %}">
@@ -111,7 +111,7 @@
         <!-- Card 5: Remaining Required Hours -->
         <div class="metric-card">
             <div class="metric-card-header">
-                <span class="card-icon">⏳</span>
+                <!-- <span class="card-icon">⏳</span> -->
                 <span class="card-title">Remaining Required Hours</span>
             </div>
             <div class="card-main-val">{{ monthly.remaining_required_formatted }}</div>
@@ -123,7 +123,7 @@
         <!-- Card 6: Required Average For Remaining Days -->
         <div class="metric-card {% if monthly.exceeds_max_window or monthly.target_not_achievable %}card-warning{% endif %}">
             <div class="metric-card-header">
-                <span class="card-icon">📈</span>
+                <!-- <span class="card-icon">📈</span> -->
                 <span class="card-title">Required Daily Average</span>
             </div>
             <div class="card-main-val {% if monthly.exceeds_max_window or monthly.target_not_achievable %}text-red{% endif %}">
@@ -155,7 +155,7 @@
         </div>
     {% elif monthly.exceeds_max_window %}
         <div class="alert alert-error max-window-warning">
-            ⚠️ <strong>Warning:</strong> The required average of {{ monthly.remaining_daily_avg_formatted }} per day exceeds the maximum possible 11-hour working window (08:30 AM &ndash; 07:30 PM). The full monthly target cannot be achieved within remaining days under standard attendance rules.
+            ⚠️ <strong>Warning:</strong> The required average of {{ monthly.remaining_daily_avg_formatted }} per day exceeds the maximum possible 11-hour daily limit. The full monthly target cannot be achieved within remaining days under standard attendance rules.
         </div>
     {% endif %}
 
@@ -320,13 +320,13 @@
         <div class="card chart-card">
             <div class="card-header">
                 <h2>Daily Working Hours</h2>
-                <span class="chart-tag">Target: 09h 15m</span>
+                <span class="chart-tag">Target: {{ monthly.monthly_avg_target_formatted }}</span>
             </div>
             <div class="chart-container">
                 <canvas id="dailyHoursChart"></canvas>
             </div>
             <div class="chart-legend">
-                <span class="legend-item"><span class="legend-box box-green"></span> Target Achieved (&ge; 9h 15m)</span>
+                <span class="legend-item"><span class="legend-box box-green"></span> Target Achieved (&ge; {{ monthly.monthly_avg_target_formatted }})</span>
                 <span class="legend-item"><span class="legend-box box-red"></span> Below Target</span>
                 <span class="legend-item"><span class="legend-box box-amber"></span> In Progress</span>
                 <span class="legend-item"><span class="legend-box box-blue"></span> Leave</span>
@@ -338,7 +338,7 @@
         <div class="card chart-card">
             <div class="card-header">
                 <h2>Weekly Average Hours</h2>
-                <span class="chart-tag">Target: 09h 15m / day</span>
+                <span class="chart-tag">Target: {{ monthly.monthly_avg_target_formatted }} / day</span>
             </div>
             <div class="chart-container">
                 <canvas id="weeklyAverageChart"></canvas>
@@ -611,7 +611,7 @@
 
                     <div class="mobile-card-footer">
                         <span class="footer-meta">
-                            Target: {% if d.required_minutes > 0 %}09h 15m{% else %}00h 00m{% endif %} &bull; {{ d.status_label }}
+                            Target: {{ d.required_formatted }} &bull; {{ d.status_label }}
                             {% if d.missing_time_message %}
                                 <span class="field-error missing-inline-msg">{{ d.missing_time_message }}</span>
                             {% endif %}
@@ -685,7 +685,7 @@
                 <div class="sat-options-buttons">
                     <button type="submit" name="saturday_type" value="working" class="btn btn-sat-select btn-sat-working-action">
                         <span class="sat-opt-title">👔 Working Saturday</span>
-                        <span class="sat-opt-desc">Mandatory 09h 15m daily target. Counts as eligible working day.</span>
+                        <span class="sat-opt-desc">Mandatory {{ monthly.monthly_avg_target_formatted }} daily target. Counts as eligible working day.</span>
                     </button>
                     <button type="submit" name="saturday_type" value="off" class="btn btn-sat-select btn-sat-off-action">
                         <span class="sat-opt-title">☕ Off Saturday / Holiday</span>
@@ -708,7 +708,8 @@
      data-weekly-labels='{{ weekly_chart_labels_json|safe }}'
      data-weekly-values='{{ weekly_chart_values_json|safe }}'
      data-weekly-colors='{{ weekly_chart_colors_json|safe }}'
-     data-target-hours='{{ daily_target_hours }}'>
+     data-target-hours='{{ daily_target_hours }}'
+     data-target-formatted='{{ monthly.monthly_avg_target_formatted }}'>
 </div>
 {% endblock %}
 

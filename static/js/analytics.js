@@ -67,14 +67,18 @@ document.addEventListener('DOMContentLoaded', function () {
         return `${sign}${pad(hours)}h ${pad(mins)}m`;
     }
 
-    // Target threshold plugin: draws horizontal line at 9h 15m
+    const parsedTargetHours = parseFloat(container.dataset.targetHours || '9.25');
+    const targetHours = (!isNaN(parsedTargetHours) && parsedTargetHours > 0) ? parsedTargetHours : 9.25;
+    const targetFormatted = container.dataset.targetFormatted || formatHoursMinutes(targetHours);
+
+    // Target threshold plugin: draws horizontal line at configured daily target
     const targetLinePlugin = {
         id: 'targetLine',
         afterDraw: (chart) => {
             const ctx = chart.ctx;
             const yAxis = chart.scales.y;
             const xAxis = chart.scales.x;
-            const targetVal = 9.25; // 9h 15m
+            const targetVal = targetHours;
 
             if (!yAxis) return;
             const yPos = yAxis.getPixelForValue(targetVal);
@@ -92,7 +96,7 @@ document.addEventListener('DOMContentLoaded', function () {
             ctx.fillStyle = '#dc2626';
             ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, sans-serif';
             ctx.textAlign = 'right';
-            ctx.fillText('Target: 09h 15m', xAxis.right - 5, yPos - 5);
+            ctx.fillText(`Target: ${targetFormatted}`, xAxis.right - 5, yPos - 5);
             ctx.restore();
         }
     };
@@ -102,7 +106,6 @@ document.addEventListener('DOMContentLoaded', function () {
         const dailyLabels = JSON.parse(container.dataset.dailyLabels || '[]');
         const dailyValues = JSON.parse(container.dataset.dailyValues || '[]');
         const dailyColors = JSON.parse(container.dataset.dailyColors || '[]');
-        const targetHours = parseFloat(container.dataset.targetHours || '9.25');
 
         const dailyCanvas = document.getElementById('dailyHoursChart');
         if (dailyCanvas && dailyLabels.length > 0) {

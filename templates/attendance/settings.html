@@ -38,7 +38,7 @@
                 </div>
 
                 <!-- Section 2: Leave Calculation Policy (Read-Only) -->
-                <div class="settings-section">
+                <!-- <div class="settings-section">
                     <label class="settings-section-title">
                         2. Leave Policy
                     </label>
@@ -48,14 +48,33 @@
                             All leave types are excluded from attendance targets, averages and monthly balance.
                         </div>
                     </div>
-                </div>
+                </div> -->
 
-                <!-- Section 3: Default Logout Settings -->
+                <!-- Section 3: Default Login & Logout Settings -->
                 <div class="settings-section">
                     <label class="settings-section-title">
-                        3. Default Logout Settings
+                        3. Default Login &amp; Logout Settings
                     </label>
                     <div class="default-logout-controls">
+                        <label class="checkbox-pill default-logout-toggle" for="{{ form.default_login_enabled.id_for_label }}">
+                            {{ form.default_login_enabled }}
+                            <span class="pill-label">{{ form.default_login_enabled.label }}</span>
+                        </label>
+                        {% if form.default_login_enabled.errors %}
+                            <div class="field-error">{{ form.default_login_enabled.errors.0 }}</div>
+                        {% endif %}
+
+                        <div class="form-group default-logout-time-group">
+                            <label for="{{ form.default_login_time.id_for_label }}" class="form-label">
+                                {{ form.default_login_time.label }}
+                            </label>
+                            {{ form.default_login_time }}
+                            <small class="form-hint">Applied when Check-in is missing (any time of day).</small>
+                            {% if form.default_login_time.errors %}
+                                <div class="field-error">{{ form.default_login_time.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
                         <label class="checkbox-pill default-logout-toggle" for="{{ form.default_logout_enabled.id_for_label }}">
                             {{ form.default_logout_enabled }}
                             <span class="pill-label">{{ form.default_logout_enabled.label }}</span>
@@ -69,12 +88,47 @@
                                 {{ form.default_logout_time.label }}
                             </label>
                             {{ form.default_logout_time }}
-                            <small class="form-hint">Allowed range: 08:30 AM to 07:30 PM.</small>
+                            <small class="form-hint">Applied when Check-out is missing (any time of day).</small>
                             {% if form.default_logout_time.errors %}
                                 <div class="field-error">{{ form.default_logout_time.errors.0 }}</div>
                             {% endif %}
                         </div>
                     </div>
+                </div>
+
+                <!-- Section 4: Daily Working Hours -->
+                <div class="settings-section">
+                    <label class="settings-section-title">
+                        4. Daily Working Hours
+                    </label>
+                    <p class="settings-section-desc">
+                        Configure your daily working duration target (maximum 11 hours / 660 minutes).
+                    </p>
+                    <div class="grid grid-2col settings-duration-grid">
+                        <div class="form-group">
+                            <label for="{{ form.working_hours.id_for_label }}" class="form-label">
+                                {{ form.working_hours.label }}
+                            </label>
+                            {{ form.working_hours }}
+                            {% if form.working_hours.errors %}
+                                <div class="field-error">{{ form.working_hours.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="form-group">
+                            <label for="{{ form.working_minutes.id_for_label }}" class="form-label">
+                                {{ form.working_minutes.label }}
+                            </label>
+                            {{ form.working_minutes }}
+                            {% if form.working_minutes.errors %}
+                                <div class="field-error">{{ form.working_minutes.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="settings-target-preview">
+                        Daily Target: <strong>{{ daily_target_formatted }}</strong>
+                    </div>
+                    <small class="form-hint">Minutes must be between 0 and 59. Total duration must be greater than 0 and at most 11h 00m.</small>
                 </div>
 
                 <div class="form-actions">
@@ -83,25 +137,6 @@
                     </button>
                 </div>
             </form>
-        </div>
-
-        <!-- Read-Only Rules Card -->
-        <div class="card rules-card">
-            <div class="card-header">
-                <h2>Company Attendance Rules</h2>
-                <!-- <span class="header-sub">Pre-configured operational parameters</span> -->
-            </div>
-
-            <div class="rules-body">
-                <div class="rules-list">
-                    {% for rule in read_only_rules %}
-                        <div class="rule-item">
-                            <span class="rule-name">{{ rule.label }}</span>
-                            <span class="rule-value">{{ rule.value }}</span>
-                        </div>
-                    {% endfor %}
-                </div>
-            </div>
         </div>
     </div>
 </div>

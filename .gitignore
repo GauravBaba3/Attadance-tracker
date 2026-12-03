@@ -1,12 +1,23 @@
+# Python
 __pycache__/
 *.py[cod]
 *.pyc
 *$py.class
-db.sqlite3
-*.sqlite3
+
+# Virtual environments
 .venv/
 venv/
+
+# Environment and database
 .env
+*.sqlite3
+db.sqlite3
+
+# Django generated files
 staticfiles/
+
+# Graphify generated output
 graphify-out/
+
+# Local frontend design skill
 .agents/skills/frontend-design/

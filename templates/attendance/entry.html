@@ -19,7 +19,7 @@
 
             <div class="date-picker-wrapper">
                 <button type="button" id="datePickerTrigger" class="date-display-trigger" aria-haspopup="dialog" aria-expanded="false" title="Click to open calendar date picker">
-                    <span class="calendar-icon" aria-hidden="true">📅</span>
+                    <!-- <span class="calendar-icon" aria-hidden="true">📅</span> -->
                     <span class="date-text">{{ target_date_display }}</span>
                     {% if is_today %}
                         <span class="badge badge-today">Today</span>
@@ -67,6 +67,90 @@
     {% endif %}
 
     <div class="grid grid-2col entry-grid">
+        <!-- Daily Working-Hour Summary Card -->
+        <div class="card summary-card">
+            <div class="card-header">
+                <h2>Daily Working Summary</h2>
+                <span class="badge badge-{{ daily_summary.badge_type }}">
+                    {{ daily_summary.status_label }}
+                </span>
+            </div>
+
+            <div class="summary-body">
+                <!-- Progress Bar -->
+                <div class="progress-section" id="dailyProgressSection">
+                    <div class="progress-labels">
+                        <span class="progress-title">Daily Target Progress</span>
+                        <span class="progress-pct" id="dailyProgressHeaderPct">{{ daily_summary.progress_pct_display }}</span>
+                    </div>
+                    <div class="progress-graph-bar"
+                         id="dailyProgressGraph"
+                         role="progressbar"
+                         aria-valuenow="{{ daily_summary.progress_pct }}"
+                         aria-valuemin="0"
+                         aria-valuemax="100"
+                         aria-label="Daily working target progress">
+                        <div id="progressGraphTwoColor"
+                             class="progress-graph-two-color{% if not daily_summary.progress_show_two_color %} is-hidden{% endif %}">
+                            <div id="progressGraphGreen"
+                                 class="progress-graph-green"
+                                 style="--green-grow: {{ daily_summary.progress_pct }};">
+                                <span id="progressGreenTime" class="progress-graph-time">{{ daily_summary.progress_completed_hhmm }}</span>
+                            </div>
+                            <div id="progressGraphRed"
+                                 class="progress-graph-red{% if daily_summary.is_off_saturday_worked %} is-hidden{% endif %}"
+                                 style="--red-grow: {{ daily_summary.progress_remaining_pct }};">
+                                <span id="progressRedTime" class="progress-graph-time">{{ daily_summary.progress_remaining_hhmm }}</span>
+                            </div>
+                        </div>
+                        <div id="progressGraphNonApplicable"
+                             class="progress-graph-na{% if daily_summary.progress_show_two_color %} is-hidden{% endif %}">
+                            <span id="progressNaLabel" class="progress-graph-na-text">Not Applicable</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Metrics Rows -->
+                <div class="summary-metrics">
+                    <div id="expectedCheckoutSection"
+                         class="expected-checkout-row{% if not expected_checkout %} is-hidden{% endif %}"
+                         aria-live="polite">
+                        <div class="metric-row expected-checkout-metric">
+                            <span class="metric-name">Today Checkout Time</span>
+                            <span id="expectedCheckoutTime" class="metric-val expected-checkout-time">{% if expected_checkout %}{{ expected_checkout.time_display }}{% endif %}</span>
+                        </div>
+                        <div id="expectedCheckoutWarning"
+                             class="expected-checkout-warning{% if not expected_checkout or not expected_checkout.is_outside_window %} is-hidden{% endif %}"
+                             role="status">
+                            {% if expected_checkout and expected_checkout.is_outside_window %}{{ expected_checkout.warning_message }}{% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                {% if daily_summary.missing_time_type %}
+                    <div class="alert alert-error missing-time-callout">
+                        <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
+                    </div>
+                {% endif %}
+
+                {% if daily_summary.badge_type == 'weekly_off' %}
+                    <div class="info-callout">
+                        <div class="callout-icon">☕</div>
+                        <div class="callout-text">
+                            This date is designated as a <strong>Weekly Off / Holiday</strong>. Required target hours are 00h 00m.
+                        </div>
+                    </div>
+                {% elif daily_summary.badge_type == 'leave' %}
+                    <div class="info-callout">
+                        <div class="callout-icon">📝</div>
+                        <div class="callout-text">
+                            Recorded as <strong>{{ daily_summary.status_label }}</strong>. Reason: <em>{{ daily_summary.leave_reason }}</em>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
         <!-- Attendance Entry Form Card -->
         <div class="card form-card">
             <div class="card-header">
@@ -76,14 +160,9 @@
                 <span class="header-sub">Date: {{ target_date|date:"d M Y" }}</span>
             </div>
 
-            {% if is_future %}
-                <div class="alert alert-warning future-date-banner">
-                    <span>⚠️ <strong>Future Date:</strong> Attendance cannot be submitted in advance. You can preview calendar dates or configure Saturday policy in Analytics.</span>
-                </div>
-            {% endif %}
-
             <form method="post" action="{% url 'entry_date' target_date_iso %}" class="attendance-form" id="attendanceEntryForm" novalidate>
                 {% csrf_token %}
+                <input type="hidden" name="apply_default_login" id="id_apply_default_login" value="0">
                 <input type="hidden" name="apply_default_logout" id="id_apply_default_logout" value="0">
 
                 {% if form.non_field_errors %}
@@ -109,20 +188,31 @@
                                 Check-in Time
                             </label>
                             {{ form.check_in }}
-                            {% if recent_check_in_suggestions %}
+                            {% if recent_check_in_suggestions or default_login_enabled %}
                                 <div class="time-suggestions-wrap" data-for="id_check_in">
-                                    <span class="time-suggestions-label">Recent:</span>
-                                    {% for item in recent_check_in_suggestions %}
+                                    {% if default_login_enabled %}
+                                        <span class="time-suggestions-label">Default:</span>
                                         <button type="button"
                                                 class="time-suggestion-chip"
                                                 data-target-input="id_check_in"
-                                                data-time="{{ item.value }}">
-                                            {{ item.label }}
+                                                data-time="{{ default_login_time_iso }}">
+                                            {{ default_login_time_display }}
                                         </button>
-                                    {% endfor %}
+                                    {% endif %}
+                                    {% if recent_check_in_suggestions %}
+                                        <span class="time-suggestions-label">Recent:</span>
+                                        {% for item in recent_check_in_suggestions %}
+                                            <button type="button"
+                                                    class="time-suggestion-chip"
+                                                    data-target-input="id_check_in"
+                                                    data-time="{{ item.value }}">
+                                                {{ item.label }}
+                                            </button>
+                                        {% endfor %}
+                                    {% endif %}
                                 </div>
                             {% endif %}
-                            <small class="form-hint">Working window starts at 08:30 AM</small>
+                            <!-- <small class="form-hint">Any time of day (can be entered independently)</small> -->
                             {% if form.check_in.errors %}
                                 <div class="field-error">{{ form.check_in.errors.0 }}</div>
                             {% endif %}
@@ -146,9 +236,9 @@
                                     {% endfor %}
                                 </div>
                             {% endif %}
-                            <small class="form-hint">
-                                Working window closes at 07:30 PM (can be entered independently)
-                            </small>
+                            <!-- <small class="form-hint">
+                                Any time of day (can be entered independently)
+                            </small> -->
                             {% if form.check_out.errors %}
                                 <div class="field-error">{{ form.check_out.errors.0 }}</div>
                             {% endif %}
@@ -180,7 +270,7 @@
                 </div>
 
                 <div class="form-actions">
-                    <button type="submit" class="btn btn-primary btn-save" {% if is_future %}disabled title="Attendance cannot be submitted in advance for future dates"{% endif %}>
+                    <button type="submit" class="btn btn-primary btn-save">
                         Save Attendance
                     </button>
                     {% if record %}
@@ -191,89 +281,24 @@
                 </div>
             </form>
         </div>
+    </div>
 
-        <!-- Daily Working-Hour Summary Card -->
-        <div class="card summary-card">
-            <div class="card-header">
-                <h2>Daily Working Summary</h2>
-                <span class="badge badge-{{ daily_summary.badge_type }}">
-                    {{ daily_summary.status_label }}
-                </span>
+    <!-- Default Login Confirmation Modal -->
+    <div id="defaultLoginModalOverlay" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="defaultLoginModalTitle">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="defaultLoginModalTitle">Confirm Default Login</h3>
+                <button type="button" id="closeDefaultLoginBtn" class="btn-close" aria-label="Close confirmation">&times;</button>
             </div>
-
-            <div class="summary-body">
-                <!-- Progress Bar -->
-                <div class="progress-section">
-                    <div class="progress-labels">
-                        <span class="progress-title">Daily Target Progress</span>
-                        <span class="progress-pct">{{ daily_summary.progress_pct }}%</span>
-                    </div>
-                    <div class="progress-bar-container">
-                        <div class="progress-bar-fill progress-fill-{{ daily_summary.badge_type }}" style="width: {{ daily_summary.progress_pct }}%;"></div>
-                    </div>
-                </div>
-
-                <!-- Metrics Rows -->
-                <div class="summary-metrics">
-                    <div class="metric-row">
-                        <span class="metric-name">Required Daily Target</span>
-                        <span class="metric-val">{{ daily_summary.required_formatted }}</span>
-                    </div>
-
-                    <div class="metric-row highlight-metric">
-                        <span class="metric-name">Completed Hours</span>
-                        <span class="metric-val text-bold">{{ daily_summary.worked_formatted }}</span>
-                    </div>
-
-                    {% if daily_summary.extra_minutes > 0 %}
-                        <div class="metric-row surplus-metric">
-                            <span class="metric-name">Extra Hours Earned</span>
-                            <span class="metric-val text-green">+{{ daily_summary.extra_formatted }}</span>
-                        </div>
-                    {% else %}
-                        <div class="metric-row">
-                            <span class="metric-name">Remaining Hours Needed</span>
-                            <span class="metric-val {% if daily_summary.remaining_minutes > 0 and not daily_summary.is_today and daily_summary.badge_type == 'below' %}text-red{% endif %}">
-                                {{ daily_summary.remaining_formatted }}
-                            </span>
-                        </div>
-                    {% endif %}
-
-                    <div class="metric-row status-metric">
-                        <span class="metric-name">Daily Status</span>
-                        <span class="metric-val status-text-{{ daily_summary.badge_type }}">
-                            {{ daily_summary.status_label }}
-                        </span>
-                    </div>
-                </div>
-
-                {% if daily_summary.missing_time_type %}
-                    <div class="alert alert-error missing-time-callout">
-                        <strong>{{ daily_summary.status_label }}:</strong> {{ daily_summary.missing_time_message }}
-                    </div>
-                {% endif %}
-
-                {% if daily_summary.badge_type == 'weekly_off' %}
-                    <div class="info-callout">
-                        <div class="callout-icon">☕</div>
-                        <div class="callout-text">
-                            This date is designated as a <strong>Weekly Off / Holiday</strong>. Required target hours are 00h 00m.
-                        </div>
-                    </div>
-                {% elif daily_summary.badge_type == 'leave' %}
-                    <div class="info-callout">
-                        <div class="callout-icon">📝</div>
-                        <div class="callout-text">
-                            Recorded as <strong>{{ daily_summary.status_label }}</strong>. Reason: <em>{{ daily_summary.leave_reason }}</em>
-                        </div>
-                    </div>
-                {% endif %}
-
-                <!-- Window Info Box -->
-                <!-- <div class="window-info-box">
-                    <span class="info-label">Calculation Window:</span>
-                    <span class="info-value">08:30 AM &ndash; 07:30 PM (Max 11h 00m)</span>
-                </div> -->
+            <div class="modal-body">
+                <p class="modal-desc">
+                    Check-in time is missing. Would you like to use your configured default login time:
+                    <strong class="default-logout-highlight">{{ default_login_time_display }}</strong>?
+                </p>
+            </div>
+            <div class="modal-footer modal-footer-actions">
+                <button type="button" id="cancelDefaultLoginBtn" class="btn btn-outline">Cancel</button>
+                <button type="button" id="confirmDefaultLoginBtn" class="btn btn-primary">Confirm and Save</button>
             </div>
         </div>
     </div>
@@ -388,9 +413,16 @@
          data-target-date="{{ target_date_iso }}"
          data-today-date="{{ today_iso }}"
          data-recorded-dates='{{ recorded_dates_json|safe }}'
+         data-default-login-enabled="{{ default_login_enabled|yesno:'true,false' }}"
+         data-default-login-time="{{ default_login_time_iso }}"
+         data-default-login-display="{{ default_login_time_display }}"
          data-default-logout-enabled="{{ default_logout_enabled|yesno:'true,false' }}"
          data-default-logout-time="{{ default_logout_time_iso }}"
-         data-default-logout-display="{{ default_logout_time_display }}">
+         data-default-logout-display="{{ default_logout_time_display }}"
+         data-daily-working-minutes="{{ daily_working_minutes }}"
+         data-daily-working-formatted="{{ daily_working_formatted }}"
+         data-is-non-working-day="{{ daily_summary.is_calendar_non_working_day|yesno:'true,false' }}"
+         data-is-off-saturday="{{ daily_summary.is_off_saturday|yesno:'true,false' }}">
     </div>
 </div>
 {% endblock %}
